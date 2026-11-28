@@ -14,7 +14,7 @@ const plan = (option) => option.setName("plano").setDescription("Duração").set
 
 export function storeCommands() {
   return [
-    new SlashCommandBuilder().setName("configurar-atendimento").setDescription("Define cargo, categoria e logs dos tickets.").setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+    new SlashCommandBuilder().setName("configurar-atendimento").setDescription("Define os cargos, a categoria e os logs dos tickets.").setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
     new SlashCommandBuilder().setName("configurar-loja").setDescription("Publica a loja da Ignix Cloud PC.")
       .addSubcommand((sub) => sub.setName("publicar").setDescription("Publica ou atualiza o painel neste canal."))
       .addSubcommand((sub) => sub.setName("compras").setDescription("Ativa ou desativa todas as compras.").addStringOption((option) => option.setName("acao").setDescription("Ativar ou desativar").setRequired(true).addChoices({ name: "Ativar", value: "ativar" }, { name: "Desativar", value: "desativar" })))

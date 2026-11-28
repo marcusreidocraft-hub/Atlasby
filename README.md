@@ -85,7 +85,7 @@ Todos exigem a permissão Administrador ou um cargo de `ADMIN_ROLE_IDS`. A respo
 | `/renovar-plano` | escolhe semanal, quinzenal ou mensal; o vencimento é calculado e pode ser informado |
 | `/configurar suporte` | grava a URL do botão de suporte |
 | `/configurar logs` | grava o canal de log. O mesmo campo do `/configurar-atendimento` |
-| `/configurar-atendimento` | cargo de suporte, categoria dos tickets e canal de logs |
+| `/configurar-atendimento` | cargos da equipe, categoria dos tickets e canal de logs |
 | `/configurar emoji` | substitui um emoji deste servidor |
 
 O cadastro pede nome do cliente, nome da máquina, IP de reserva, usuário RDP, senha RDP e plano. Depois, um seletor lista as VMs da assinatura. A escolha preenche o Resource ID e lê GPU, vCPU e RAM do tamanho da VM. **Nenhuma VM agora** deixa o hardware para o administrador informar, inclusive NVIDIA A10, e o Resource ID manual continua opcional. **Salvar** é o único passo que grava. `/listar-vms` mostra todas, inclusive as já vinculadas.
@@ -98,7 +98,7 @@ Planos: semanal soma 7 dias, quinzenal 15 e mensal 30, no fuso `America/Sao_Paul
 
 ## Atendimento
 
-Um administrador publica a central com `/atendimento-publicar` no canal desejado. O membro escolhe Suporte, Parcerias ou Outros, descreve o motivo e recebe o link do canal privado. A equipe usa o seletor **Ações administrativas** para chamar o cliente, abrir ou remover a sala de voz, adicionar ou remover um membro, gerar o Pix ou fechar o ticket. O horário do rodapé muda com `/configurar horario`. Um emoji da central muda com `/configurar ticket-emoji`. Quem não é da equipe vê que a ação é restrita. Fechar grava a transcrição em HTML no canal de logs e tenta enviar o mesmo arquivo no privado de quem abriu. `/tickets limpar` pede confirmação e apaga todos os tickets abertos. A transcrição sai antes, quando o canal de logs existe. Um pedido ainda não entregue é cancelado. Uma máquina já entregue permanece.
+`/configurar-atendimento` escolhe até dez cargos da equipe, a categoria e o canal de logs. Os cargos veem e respondem os tickets novos, são mencionados uma vez na abertura e podem fechar o atendimento. Administradores continuam com acesso. Um administrador publica a central com `/atendimento-publicar` no canal desejado. O membro escolhe Suporte, Parcerias ou Outros, descreve o motivo e recebe o link do canal privado. A equipe usa o seletor **Ações administrativas** para chamar o cliente, abrir ou remover a sala de voz, adicionar ou remover um membro, gerar o Pix ou fechar o ticket. O horário do rodapé muda com `/configurar horario`. Um emoji da central muda com `/configurar ticket-emoji`. Quem não é da equipe vê que a ação é restrita. Fechar grava a transcrição em HTML no canal de logs e tenta enviar o mesmo arquivo no privado de quem abriu. `/tickets limpar` pede confirmação e apaga todos os tickets abertos. A transcrição sai antes, quando o canal de logs existe. Um pedido ainda não entregue é cancelado. Uma máquina já entregue permanece.
 
 ## Termos
 

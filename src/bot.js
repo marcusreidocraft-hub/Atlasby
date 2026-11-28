@@ -82,7 +82,7 @@ async function fulfill(client, app, orderId) {
   if (ticket?.channelId && ticket.messageId) {
     const settings = app.repo.getSettings(order.guildId);
     const desk = attendanceOf(app.repo, app.config, order.guildId);
-    const view = renderTicketWelcome(ticket, settings, desk.supportRoleId, orderFacts(order, product));
+    const view = renderTicketWelcome(ticket, settings, desk.ticketRoleIds, orderFacts(order, product));
     client.channels.fetch(ticket.channelId).then((channel) => channel.messages.fetch(ticket.messageId)).then((message) => message.edit({
       components: view.components,
       flags: V2,

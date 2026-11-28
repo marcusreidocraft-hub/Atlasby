@@ -3,21 +3,30 @@ import { isAdmin } from "../services/admin.js";
 import { container, text } from "../panels/ui.js";
 import { emojiText } from "./emojis.js";
 
+export function ticketRoleIdsOf(settings) {
+  const stored = Array.isArray(settings?.ticket?.staffRoleIds) ? settings.ticket.staffRoleIds : [];
+  const roles = [...new Set(stored.map((id) => String(id || "").trim()).filter((id) => /^\d{17,20}$/.test(id)))].slice(0, 10);
+  if (roles.length) return roles;
+  return settings?.supportRoleId ? [settings.supportRoleId] : [];
+}
+
 export function attendanceOf(repo, config, guildId) {
   const settings = repo.getSettings(guildId);
   const store = repo.storeSettings?.(guildId);
-  const supportRoleId = settings.supportRoleId || "";
+  const ticketRoleIds = ticketRoleIdsOf(settings);
   return {
-    supportRoleId,
+    supportRoleId: ticketRoleIds[0] || "",
+    ticketRoleIds,
     categoryId: settings.ticketCategoryId || store?.ticketCategoryId || "",
     logChannelId: settings.logChannelId || config.adminLogChannelId || "",
-    staffRoleIds: [...new Set([...(supportRoleId ? [supportRoleId] : []), ...(config.adminRoleIds || [])])],
+    staffRoleIds: [...new Set([...ticketRoleIds, ...(config.adminRoleIds || [])])],
   };
 }
 
 export function canAttend(actor, config, attendance) {
   if (isAdmin(actor, config)) return true;
-  return Boolean(attendance.supportRoleId) && (actor.roleIds || []).includes(attendance.supportRoleId);
+  const roles = attendance?.ticketRoleIds || (attendance?.supportRoleId ? [attendance.supportRoleId] : []);
+  return roles.some((id) => (actor.roleIds || []).includes(id));
 }
 
 export function ticketOverwrites({ everyoneId, userId, botId, staffRoleIds }) {
@@ -30,17 +39,19 @@ export function ticketOverwrites({ everyoneId, userId, botId, staffRoleIds }) {
 }
 
 export function renderAttendance(settings, accent) {
+  const roles = ticketRoleIdsOf(settings);
   return container(accent, (root) => {
     root.addTextDisplayComponents(text([
       `## ${emojiText("staff")} Atendimento`,
-      `Cargo de suporte: ${settings.supportRoleId ? `<@&${settings.supportRoleId}>` : "não definido"}`,
+      `Cargos da equipe: ${roles.length ? roles.map((id) => `<@&${id}>`).join(" ") : "não definidos"}`,
       `Categoria dos tickets: ${settings.ticketCategoryId ? `<#${settings.ticketCategoryId}>` : "não definida"}`,
       `Canal de logs: ${settings.logChannelId ? `<#${settings.logChannelId}>` : "não definido"}`,
-      "O cargo vê e assume os tickets e é mencionado quando um pedido abre. Os logs recebem transações, transcrições e alertas de provisionamento.",
-      "Se um campo ficar vazio, vale `ADMIN_ROLE_IDS` ou `ADMIN_LOG_CHANNEL_ID`.",
+      "Esses cargos veem, respondem e fecham os tickets. O aviso de abertura menciona cada um uma vez. Administradores continuam com acesso.",
+      "Os logs recebem transações, transcrições e alertas de provisionamento.",
+      "Se os cargos ficarem vazios, vale `ADMIN_ROLE_IDS`. Sem canal de logs, vale `ADMIN_LOG_CHANNEL_ID`.",
     ].join("\n")));
     root.addActionRowComponents(new ActionRowBuilder().addComponents(
-      new RoleSelectMenuBuilder().setCustomId("atlas:attend:role").setPlaceholder("Cargo de suporte").setMinValues(1).setMaxValues(1),
+      new RoleSelectMenuBuilder().setCustomId("atlas:attend:role").setPlaceholder("Cargos da equipe").setMinValues(1).setMaxValues(10),
     ));
     root.addActionRowComponents(new ActionRowBuilder().addComponents(
       new ChannelSelectMenuBuilder().setCustomId("atlas:attend:category").setPlaceholder("Categoria dos tickets").addChannelTypes(ChannelType.GuildCategory).setMinValues(1).setMaxValues(1),

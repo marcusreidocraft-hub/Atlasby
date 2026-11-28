@@ -215,11 +215,11 @@ async function openSupportChannel(interaction, app, { guildId, category, reason,
         staffRoleIds: desk.staffRoleIds,
       }),
     });
-    const view = renderTicketWelcome(ticket, settings, desk.supportRoleId);
+    const view = renderTicketWelcome(ticket, settings, desk.ticketRoleIds);
     const message = await channel.send({
       components: view.components,
       flags: V2,
-      allowedMentions: { roles: desk.supportRoleId ? [desk.supportRoleId] : [], users: [interaction.user.id] },
+      allowedMentions: { roles: desk.ticketRoleIds, users: [interaction.user.id] },
     });
     await message.pin().catch(() => {});
     app.repo.patchSupportTicket(ticket.id, { channelId: channel.id, messageId: message.id });

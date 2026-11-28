@@ -59,6 +59,8 @@ export function renderTicketCreated(url, settings, { existing = false } = {}) {
 export function renderTicketWelcome(ticket, settings, supportRoleId, order = null) {
   const category = ticketCategory(ticket.category);
   const quote = String(ticket.reason || "").split("\n").map((line) => `> ${line}`).join("\n");
+  const roles = [...new Set((Array.isArray(supportRoleId) ? supportRoleId : (supportRoleId ? [supportRoleId] : [])).filter(Boolean))];
+  const mention = roles.map((id) => `<@&${id}>`).join(" ");
   const purchase = order ? [
     `### Pedido`,
     `ID: \`${order.id}\``,
@@ -70,7 +72,7 @@ export function renderTicketWelcome(ticket, settings, supportRoleId, order = nul
   const root = new ContainerBuilder();
   root.addTextDisplayComponents(text([
     `## ${mark(settings, category.id)} ${category.title} #${ticket.number}`,
-    `<@${ticket.userId}>${supportRoleId ? ` • <@&${supportRoleId}>` : ""}`,
+    `<@${ticket.userId}>${mention ? ` • ${mention}` : ""}`,
     ...purchase,
     `### ${mark(settings, "motivo")} Motivo`,
     quote,

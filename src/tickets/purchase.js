@@ -143,11 +143,11 @@ async function createPurchase(interaction, app, value, settings) {
         staffRoleIds: desk.staffRoleIds,
       }),
     });
-    const view = renderTicketWelcome(ticket, settings, desk.supportRoleId, orderFacts(chosen.order, chosen.product));
+    const view = renderTicketWelcome(ticket, settings, desk.ticketRoleIds, orderFacts(chosen.order, chosen.product));
     const message = await channel.send({
       components: view.components,
       flags: V2,
-      allowedMentions: { roles: desk.supportRoleId ? [desk.supportRoleId] : [], users: [interaction.user.id] },
+      allowedMentions: { roles: desk.ticketRoleIds, users: [interaction.user.id] },
     });
     await message.pin().catch(() => {});
     app.repo.patchSupportTicket(ticket.id, { channelId: channel.id, messageId: message.id });
