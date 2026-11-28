@@ -50,7 +50,7 @@ export async function routeTicket(interaction, app) {
       repo: app.repo,
       store: app.store,
       config: app.config,
-      actor,
+      actor: { ...actor, username: interaction.user.username, avatarUrl: interaction.user.displayAvatarURL?.({ size: 128 }) || "" },
       client: interaction.client,
       logChannelId: desk.logChannelId,
       accent: app.config.panelColor,
@@ -146,6 +146,11 @@ export async function routeTicket(interaction, app) {
       ticket,
       channel: interaction.channel,
       reason,
+      closer: {
+        id: interaction.user.id,
+        name: interaction.user.globalName || interaction.user.username,
+        avatarUrl: interaction.user.displayAvatarURL?.({ size: 128 }) || "",
+      },
       logChannelId: attendanceOf(app.repo, app.config, guildId).logChannelId,
       accent: app.config.panelColor,
     }).catch(() => {});

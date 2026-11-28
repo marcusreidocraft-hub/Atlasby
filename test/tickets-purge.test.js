@@ -97,6 +97,9 @@ test("só administrador apaga todos os tickets, com confirmação e sem órfão"
   assert.equal(orders["order-done"].status, "entregue");
   assert.deepEqual(deleted.sort(), ["channel-done", "channel-pending", "voice-pending"]);
   assert.equal(transcripts.length, 2);
-  assert.match(JSON.stringify(transcripts), /Ana: oi/);
+  const html = transcripts[0].body.files[0].attachment.toString("utf8");
+  assert.match(html, /Ana/);
+  assert.match(html, /oi/);
+  assert.match(html, /IGNIX CLOUD/);
   env.close();
 });

@@ -30,6 +30,7 @@ export async function purgeOpenTickets({ guildId, repo, store, config, actor, cl
       ticket,
       channel,
       reason: "Tickets apagados pelo administrador.",
+      closer: { id: actor.id, name: actor.username || "Administrador", avatarUrl: actor.avatarUrl || "" },
       logChannelId,
       accent,
     }).catch(() => {});

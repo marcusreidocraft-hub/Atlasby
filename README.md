@@ -98,7 +98,7 @@ Planos: semanal soma 7 dias, quinzenal 15 e mensal 30, no fuso `America/Sao_Paul
 
 ## Atendimento
 
-Um administrador publica a central com `/atendimento-publicar` no canal desejado. O membro escolhe Suporte, Parcerias ou Outros, descreve o motivo e recebe o link do canal privado. A equipe usa o seletor **Ações administrativas** para chamar o cliente, abrir ou remover a sala de voz, adicionar ou remover um membro, gerar o Pix ou fechar o ticket. O horário do rodapé muda com `/configurar horario`. Um emoji da central muda com `/configurar ticket-emoji`. Quem não é da equipe vê que a ação é restrita. Fechar grava a transcrição no canal de logs. `/tickets limpar` pede confirmação e apaga todos os tickets abertos. A transcrição sai antes, quando o canal de logs existe. Um pedido ainda não entregue é cancelado. Uma máquina já entregue permanece.
+Um administrador publica a central com `/atendimento-publicar` no canal desejado. O membro escolhe Suporte, Parcerias ou Outros, descreve o motivo e recebe o link do canal privado. A equipe usa o seletor **Ações administrativas** para chamar o cliente, abrir ou remover a sala de voz, adicionar ou remover um membro, gerar o Pix ou fechar o ticket. O horário do rodapé muda com `/configurar horario`. Um emoji da central muda com `/configurar ticket-emoji`. Quem não é da equipe vê que a ação é restrita. Fechar grava a transcrição em HTML no canal de logs e tenta enviar o mesmo arquivo no privado de quem abriu. `/tickets limpar` pede confirmação e apaga todos os tickets abertos. A transcrição sai antes, quando o canal de logs existe. Um pedido ainda não entregue é cancelado. Uma máquina já entregue permanece.
 
 ## Termos
 
