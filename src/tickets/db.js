@@ -42,7 +42,8 @@ export function attachTickets(db) {
   const byId = db.prepare("SELECT * FROM support_tickets WHERE id = ?");
   const byChannel = db.prepare("SELECT * FROM support_tickets WHERE channel_id = ?");
   const byOrder = db.prepare("SELECT * FROM support_tickets WHERE order_id = ? AND order_id != ''");
-  const openByUser = db.prepare("SELECT * FROM support_tickets WHERE guild_id = ? AND user_id = ? AND status = 'aberto' AND channel_id != '' ORDER BY created_at DESC LIMIT 1");
+    const openByUser = db.prepare("SELECT * FROM support_tickets WHERE guild_id = ? AND user_id = ? AND status = 'aberto' AND channel_id != '' ORDER BY created_at DESC LIMIT 1");
+    const openByGuild = db.prepare("SELECT * FROM support_tickets WHERE guild_id = ? AND status = 'aberto' ORDER BY number");
   return {
     openSupportTicket({ guildId, userId, category, reason, orderId = "", now }) {
       db.exec("BEGIN IMMEDIATE");
@@ -71,6 +72,12 @@ export function attachTickets(db) {
     },
     supportTicketOpen(guildId, userId) {
       return mapTicket(openByUser.get(guildId, userId));
+    },
+    listOpenSupportTickets(guildId) {
+      return openByGuild.all(guildId).map(mapTicket);
+    },
+    deleteSupportTicket(id) {
+      return db.prepare("DELETE FROM support_tickets WHERE id = ?").run(id).changes === 1;
     },
     patchSupportTicket(id, patch) {
       const current = mapTicket(byId.get(id));

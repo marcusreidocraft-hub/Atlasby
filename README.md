@@ -79,6 +79,7 @@ Todos exigem a permissão Administrador ou um cargo de `ADMIN_ROLE_IDS`. A respo
 | `/buscar-cliente` | busca por nome, máquina, ID ou IP |
 | `/listar-clientes` | lista paginada |
 | `/listar-vms` | lista as VMs da assinatura, com IP, estado, dono, filtros e VMs repetidas |
+| `/tickets limpar` | pede confirmação e apaga todos os tickets abertos |
 | `/revendedor` | cria, lista, revoga, gira a chave e atribui VMs a um revendedor. Exige a permissão Administrador |
 | `/assinatura` | mostra a assinatura, o custo do mês e a cota Spot |
 | `/renovar-plano` | escolhe semanal, quinzenal ou mensal; o vencimento é calculado e pode ser informado |
@@ -97,7 +98,7 @@ Planos: semanal soma 7 dias, quinzenal 15 e mensal 30, no fuso `America/Sao_Paul
 
 ## Atendimento
 
-Um administrador publica a central com `/atendimento-publicar` no canal desejado. O membro escolhe Suporte, Parcerias ou Outros, descreve o motivo e recebe o link do canal privado. A equipe usa o seletor **Ações administrativas** para chamar o cliente, abrir ou remover a sala de voz, adicionar ou remover um membro, gerar o Pix ou fechar o ticket. O horário do rodapé muda com `/configurar horario`. Um emoji da central muda com `/configurar ticket-emoji`. Quem não é da equipe vê que a ação é restrita. Fechar grava a transcrição no canal de logs.
+Um administrador publica a central com `/atendimento-publicar` no canal desejado. O membro escolhe Suporte, Parcerias ou Outros, descreve o motivo e recebe o link do canal privado. A equipe usa o seletor **Ações administrativas** para chamar o cliente, abrir ou remover a sala de voz, adicionar ou remover um membro, gerar o Pix ou fechar o ticket. O horário do rodapé muda com `/configurar horario`. Um emoji da central muda com `/configurar ticket-emoji`. Quem não é da equipe vê que a ação é restrita. Fechar grava a transcrição no canal de logs. `/tickets limpar` pede confirmação e apaga todos os tickets abertos. A transcrição sai antes, quando o canal de logs existe. Um pedido ainda não entregue é cancelado. Uma máquina já entregue permanece.
 
 ## Termos
 

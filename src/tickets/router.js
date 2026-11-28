@@ -1,13 +1,15 @@
 import { ActionRowBuilder, ChannelType, ContainerBuilder, PermissionFlagsBits, UserSelectMenuBuilder } from "discord.js";
-import { notice, V2, V2_EPHEMERAL } from "../panels/ui.js";
+import { notice, V2 } from "../panels/ui.js";
 import { ack, present } from "../components/reply.js";
 import { attendanceOf, canAttend, ticketOverwrites } from "../loja/attendance.js";
 import { parseMoney } from "../loja/products.js";
-import { ticketChannelName, ticketCategory } from "./catalog.js";
+import { ticketChannelName } from "./catalog.js";
 import { announceTicket } from "./countdown.js";
 import { closeTicketModal, paymentModal, renderTicketCreated, renderTicketDenied, renderTicketDesk, renderTicketWelcome, ticketModal } from "./panel.js";
 import { showOrderCharge } from "./purchase.js";
 import { ticketUrl } from "./purchase.js";
+import { purgeOpenTickets, renderPurgeConfirm } from "./purge.js";
+import { publishTranscript } from "./transcript.js";
 
 function actorOf(interaction) {
   const member = interaction.member;
@@ -30,6 +32,36 @@ export async function routeTicket(interaction, app) {
   if (!id.startsWith("atlas:ticket:") && !id.startsWith("atlas:modal:t")) return false;
   const guildId = interaction.guildId;
   const settings = settingsOf(app, guildId);
+  const purge = /^atlas:ticket:purge:(yes|no)$/.exec(id);
+  if (purge) {
+    await ack(interaction, false);
+    const actor = actorOf(interaction);
+    if (!app.admin.isAdmin(actor)) {
+      await present(interaction, notice("Só um administrador pode apagar os tickets.", app.config.panelColor));
+      return true;
+    }
+    if (purge[1] === "no") {
+      await present(interaction, notice("Nada foi apagado.", app.config.panelColor));
+      return true;
+    }
+    const desk = attendanceOf(app.repo, app.config, guildId);
+    const result = await purgeOpenTickets({
+      guildId,
+      repo: app.repo,
+      store: app.store,
+      config: app.config,
+      actor,
+      client: interaction.client,
+      logChannelId: desk.logChannelId,
+      accent: app.config.panelColor,
+      fetchChannel: (channelId) => interaction.guild.channels.fetch(channelId),
+    });
+    await present(interaction, notice(
+      result.removed ? `${result.removed} ${result.removed === 1 ? "ticket apagado" : "tickets apagados"}.` : "Nenhum ticket aberto.",
+      app.config.panelColor,
+    ));
+    return true;
+  }
   const open = /^atlas:ticket:open:(suporte|parcerias|outros)$/.exec(id);
   if (open) {
     await interaction.showModal(ticketModal(open[1]));
@@ -109,7 +141,14 @@ export async function routeTicket(interaction, app) {
   if (closed) {
     await ack(interaction, false);
     const reason = interaction.fields.getTextInputValue("motivo").trim();
-    await transcribe(interaction, app, ticket, reason);
+    await publishTranscript({
+      client: interaction.client,
+      ticket,
+      channel: interaction.channel,
+      reason,
+      logChannelId: attendanceOf(app.repo, app.config, guildId).logChannelId,
+      accent: app.config.panelColor,
+    }).catch(() => {});
     if (ticket.orderId) {
       const order = app.store.order(ticket.orderId);
       if (order && order.status !== "entregue" && order.status !== "cancelado") {
@@ -232,29 +271,6 @@ async function runStaffAction(interaction, app, ticket, action) {
     app.repo.patchSupportTicket(ticket.id, { voiceId: "" });
     await present(interaction, notice("Canal de voz removido.", app.config.panelColor));
   }
-}
-
-async function transcribe(interaction, app, ticket, reason) {
-  const desk = attendanceOf(app.repo, app.config, interaction.guildId);
-  if (!desk.logChannelId) return;
-  let history = "";
-  try {
-    const fetched = await interaction.channel.messages.fetch({ limit: 30 });
-    history = [...fetched.values()].reverse().map((message) => `${message.author?.username || "sistema"}: ${message.content || "[painel]"}`).join("\n").slice(0, 1500);
-  } catch { /* segue só com o motivo */ }
-  const channel = await interaction.client.channels.fetch(desk.logChannelId);
-  const category = ticketCategory(ticket.category).title;
-  await channel.send({
-    components: notice([
-      `Transcrição ${category} #${ticket.number}`,
-      `Cliente: <@${ticket.userId}>`,
-      `Motivo do ticket: ${ticket.reason.slice(0, 300)}`,
-      `Encerramento: ${reason.slice(0, 180)}`,
-      history,
-    ].filter(Boolean).join("\n"), app.config.panelColor).components,
-    flags: V2,
-    allowedMentions: { parse: [] },
-  });
 }
 
 export function publishDesk(settings) {

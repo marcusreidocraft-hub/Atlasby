@@ -13,6 +13,7 @@ import { adminCommands } from "./commands.js";
 import { storeCommands } from "../../loja/commands.js";
 import { handleStoreCommand } from "../../loja/router.js";
 import { renderAttendance } from "../../loja/attendance.js";
+import { renderPurgeConfirm } from "../../tickets/purge.js";
 import { routeResellerCommand } from "../../reseller/router.js";
 
 const UUID = "([0-9a-f-]{36})";
@@ -127,6 +128,15 @@ export async function routeCommand(interaction, app) {
   }
   if (name === "listar-clientes") {
     await present(interaction, app.admin.list(interaction.guildId, actor, 0));
+    return;
+  }
+  if (name === "tickets") {
+    const open = app.repo.listOpenSupportTickets(interaction.guildId);
+    if (!open.length) {
+      await present(interaction, notice("Nenhum ticket aberto.", app.config.panelColor));
+      return;
+    }
+    await present(interaction, renderPurgeConfirm(open.length, app.config.panelColor));
     return;
   }
   if (name === "listar-vms") {
