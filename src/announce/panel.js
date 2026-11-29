@@ -63,7 +63,7 @@ export function renderAnnouncePreview(data, draftId) {
     : [];
   const row = new ActionRowBuilder().addComponents(
     press(`atlas:anuncio:publish:${draftId}`, "Publicar", ButtonStyle.Success),
-    press(`atlas:anuncio:part:${draftId}`, "Adicionar parte", ButtonStyle.Primary),
+    press(`atlas:anuncio:part:${draftId}`, "Adicionar parte", ButtonStyle.Secondary),
     press(`atlas:anuncio:edit:${draftId}`, "Editar", ButtonStyle.Secondary),
     press(`atlas:anuncio:cancel:${draftId}`, "Cancelar", ButtonStyle.Danger),
   );
@@ -83,7 +83,7 @@ export function announceModal(draftId, data = {}) {
   const title = new TextInputBuilder().setCustomId("titulo").setStyle(TextInputStyle.Short).setRequired(true).setMinLength(1).setMaxLength(200).setPlaceholder("Título do anúncio");
   const long = String(data.text || "").length > 4000;
   const hasFile = Boolean(String(data.fileText || "").trim());
-  const text = new TextInputBuilder().setCustomId("texto").setStyle(TextInputStyle.Paragraph).setRequired(!long && !hasFile).setMaxLength(4000).setPlaceholder(long ? "Vazio mantém o texto longo." : "Texto. Aceita markdown e vários parágrafos.");
+  const text = new TextInputBuilder().setCustomId("texto").setStyle(TextInputStyle.Paragraph).setRequired(!long && !hasFile).setMaxLength(4000).setPlaceholder(hasFile ? "Opcional. Entra antes do arquivo." : long ? "Vazio mantém o texto do arquivo." : "Texto curto. Aceita markdown.");
   const footer = new TextInputBuilder().setCustomId("rodape").setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(200).setPlaceholder("Texto pequeno opcional");
   const image = new TextInputBuilder().setCustomId("imagem").setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(2000).setPlaceholder("https://");
   const button = new TextInputBuilder().setCustomId("botao").setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(2000).setPlaceholder("texto|https://");
@@ -101,7 +101,7 @@ export function announceModal(draftId, data = {}) {
     .setTitle(data.title ? "Editar anúncio" : "Novo anúncio")
     .addLabelComponents(
       new LabelBuilder().setLabel("Título").setDescription("Uma linha. O emoji padrão fica ao lado.").setTextInputComponent(title),
-      new LabelBuilder().setLabel("Texto").setDescription(long || hasFile ? "Vazio mantém o texto já escolhido. Preencher substitui tudo." : "Até 4000 caracteres. Para mais, anexe um .txt ou use Adicionar parte.").setTextInputComponent(text),
+      new LabelBuilder().setLabel("Texto").setDescription(hasFile ? "O arquivo .txt ou .md já é o texto. Este campo é opcional." : long ? "Vazio mantém o texto longo. Preencher substitui tudo." : "Até 4000 caracteres. Texto maior: anexe um .txt ou .md no comando.").setTextInputComponent(text),
       new LabelBuilder().setLabel("Rodapé").setDescription("Texto pequeno opcional.").setTextInputComponent(footer),
       new LabelBuilder().setLabel("URL da imagem grande").setDescription("https opcional. O anexo tem prioridade.").setTextInputComponent(image),
       new LabelBuilder().setLabel("Botão").setDescription("Opcional, no formato texto|https://").setTextInputComponent(button),

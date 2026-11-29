@@ -32,6 +32,8 @@ test("o anúncio cabe no container e rejeita dados inválidos", () => {
   const command = adminCommands().find((item) => item.name === "anuncio");
   assert.deepEqual(command.options.map((item) => item.name), ["publicar", "editar"]);
   assert.equal(command.options[0].options.find((item) => item.name === "canal").required, false);
+  assert.equal(command.options[0].options.find((item) => item.name === "texto").required, false);
+  assert.equal(command.options[1].options.find((item) => item.name === "texto").required, false);
   assert.equal(command.options[1].options.find((item) => item.name === "mensagem").required, true);
   const composed = composeAnnouncement({
     title: "Manutenção",
