@@ -106,7 +106,7 @@ Um administrador publica os Termos de Uso com `/termos`. O canal é opcional e, 
 
 ## Anúncio
 
-Um administrador publica com `/anuncio publicar`. O canal é opcional. O comando abre um formulário com título, texto, rodapé, URL da imagem e botão no formato `texto|https://`. Antes de enviar, aparece uma prévia com Publicar, Editar e Cancelar. A imagem anexada em `imagem` vale mais que a URL. `miniatura` ou `url_miniatura` fica ao lado do título. `cor` aceita hexadecimal e, vazia, usa a cor do painel. `mencionar` aceita um cargo, `@everyone` ou `@here`. `emoji` troca o megafone do título; `nenhum` o omite. `/anuncio editar mensagem:` reabre um anúncio que este bot publicou. O canal de logs recebe o registro.
+Um administrador publica com `/anuncio publicar`. O canal é opcional. O texto do formulário vai até 4000 caracteres. Para um texto maior, até 120 mil caracteres, anexe `texto` em `.txt` ou `.md` (no máximo 200 KB, UTF-8) ou use **Adicionar parte** na prévia. A publicação sai em várias mensagens, na ordem, com o mesmo estilo. A menção, o título e a imagem ficam só na primeira. O botão fica na última. `/anuncio editar` atualiza todas as partes e apaga as que sobrarem. O comando abre um formulário com título, texto, rodapé, URL da imagem e botão no formato `texto|https://`. Antes de enviar, aparece uma prévia com Publicar, Editar e Cancelar. A imagem anexada em `imagem` vale mais que a URL. `miniatura` ou `url_miniatura` fica ao lado do título. `cor` aceita hexadecimal e, vazia, usa a cor do painel. `mencionar` aceita um cargo, `@everyone` ou `@here`. `emoji` troca o megafone do título; `nenhum` o omite. `/anuncio editar mensagem:` reabre um anúncio que este bot publicou. O canal de logs recebe o registro.
 
 ## Convites
 

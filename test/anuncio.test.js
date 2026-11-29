@@ -78,7 +78,7 @@ test("o anúncio cabe no container e rejeita dados inválidos", () => {
   assert.match(composeAnnouncement({ title: "Oi", text: "Texto", button: "sem-url" }).error, /texto\|https/);
   assert.match(composeAnnouncement({ title: "Oi", text: "Texto", mention: "pessoal" }).error, /@everyone/);
   assert.equal(composeAnnouncement({ title: "", text: "Texto" }).ok, false);
-  assert.equal(composeAnnouncement({ title: "Oi", text: "x".repeat(3501) }).ok, false);
+  assert.equal(composeAnnouncement({ title: "Oi", text: "x".repeat(120001) }).ok, false);
   assert.equal(parseMessageRef("https://discord.com/channels/10/20/30").messageId, "30");
   assert.equal(parseMessageRef("99", "20").ok, false);
 });

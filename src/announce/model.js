@@ -2,6 +2,7 @@ import { formatDate } from "../services/plans.js";
 
 export const DEFAULT_ANNOUNCE_EMOJI = "<:megaphone:1568512322450882665>";
 const TEXT_BUDGET = 3900;
+export const ANNOUNCE_TEXT_MAX = 120_000;
 
 export function parseHttps(value, label) {
   const raw = String(value ?? "").trim();
@@ -147,7 +148,7 @@ export function composeAnnouncement(input, { accent = 0x5865f2, now = Date.now()
   if (!title) return { ok: false, error: "Informe o título do anúncio." };
   if (title.length > 200) return { ok: false, error: "O título pode ter no máximo 200 caracteres." };
   if (!text) return { ok: false, error: "Informe o texto do anúncio." };
-  if (text.length > 3500) return { ok: false, error: "O texto pode ter no máximo 3500 caracteres." };
+  if (text.length > ANNOUNCE_TEXT_MAX) return { ok: false, error: "O texto pode ter no máximo 120 mil caracteres." };
   if (footer.length > 200) return { ok: false, error: "O rodapé pode ter no máximo 200 caracteres." };
   const color = parseHexColor(input.color ?? "", accent);
   if (!color.ok) return color;
@@ -164,8 +165,8 @@ export function composeAnnouncement(input, { accent = 0x5865f2, now = Date.now()
   const publishedAt = input.publishedAt || now;
   const heading = announcementHeading(title, emoji.emoji);
   const foot = announcementFooter(footer, publishedAt);
-  const total = heading.length + text.length + foot.length + (mention.mention?.text.length ?? 0);
-  if (total > TEXT_BUDGET) return { ok: false, error: "O anúncio passou do limite do Discord. Encurte o título, o texto ou o rodapé." };
+  const total = heading.length + Math.min(text.length, 3500) + foot.length + (mention.mention?.text.length ?? 0);
+  if (text.length <= 3500 && total > TEXT_BUDGET) return { ok: false, error: "O anúncio passou do limite do Discord. Encurte o título, o texto ou o rodapé." };
   return {
     ok: true,
     value: {

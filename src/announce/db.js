@@ -11,6 +11,7 @@ const SCHEMA = `
 export function attachAnnouncements(db) {
   db.exec(SCHEMA);
   const get = db.prepare("SELECT * FROM announcements WHERE message_id = ? AND guild_id = ?");
+  const remove = db.prepare("DELETE FROM announcements WHERE message_id = ? AND guild_id = ?");
   const save = db.prepare(`INSERT INTO announcements (message_id, guild_id, channel_id, payload, updated_at)
     VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(message_id) DO UPDATE SET
@@ -32,6 +33,9 @@ export function attachAnnouncements(db) {
     },
     saveAnnouncement(row) {
       save.run(row.messageId, row.guildId, row.channelId, JSON.stringify(row.payload), row.updatedAt);
+    },
+    deleteAnnouncement(guildId, messageId) {
+      remove.run(messageId, guildId);
     },
   };
 }
