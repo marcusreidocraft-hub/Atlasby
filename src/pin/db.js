@@ -39,6 +39,8 @@ export function attachPins(db) {
     SET attempts = attempts + 1, pin_hash = COALESCE(?, pin_hash)
     WHERE id = ? AND status = 'open' AND expires_at > ? AND attempts < ?`);
   const finish = db.prepare("UPDATE pin_sessions SET status = ? WHERE id = ? AND status = 'open'");
+  const listClient = db.prepare("SELECT * FROM pin_sessions WHERE guild_id = ? AND client_id = ?");
+  const removeClient = db.prepare("DELETE FROM pin_sessions WHERE guild_id = ? AND client_id = ?");
   return {
     getPinSession(id) {
       return mapSession(get.get(id));
@@ -57,6 +59,12 @@ export function attachPins(db) {
     },
     finishPinSession(id, status) {
       return finish.run(status, id).changes === 1;
+    },
+    pinSessionsForClient(guildId, clientId) {
+      return listClient.all(guildId, clientId).map(mapSession);
+    },
+    deletePinSessions(guildId, clientId) {
+      return removeClient.run(guildId, clientId).changes;
     },
   };
 }

@@ -178,6 +178,19 @@ export function openDatabase(dataDir) {
         ticket_json = excluded.ticket_json,
         updated_at = excluded.updated_at`),
     monitorCard: db.prepare("SELECT * FROM monitor_cards WHERE guild_id = ? AND client_id = ?"),
+    monitorCards: db.prepare("SELECT * FROM monitor_cards WHERE guild_id = ?"),
+    deleteMonitorCard: db.prepare("DELETE FROM monitor_cards WHERE guild_id = ? AND client_id = ?"),
+    linkedClients: db.prepare(`SELECT * FROM clients WHERE guild_id = ? AND (
+      IFNULL(infra_id, '') != ''
+      OR IFNULL(public_ip, '') != ''
+      OR IFNULL(pin_cipher, '') != ''
+      OR IFNULL(pin_hash, '') != ''
+      OR power_status IN ('ligada', 'desligada')
+    )`),
+    clearMachine: db.prepare(`UPDATE clients SET
+      machine_name = '', public_ip = NULL, infra_id = NULL, pin_cipher = NULL, pin_hash = NULL,
+      rdp_user = NULL, rdp_password_cipher = NULL, power_status = 'desconhecida', last_query_at = NULL, updated_at = ?
+      WHERE guild_id = ? AND id = ?`),
     saveMonitorCard: db.prepare(`INSERT INTO monitor_cards (guild_id, client_id, channel_id, message_id, updated_at)
       VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(guild_id, client_id) DO UPDATE SET
@@ -292,6 +305,20 @@ export function openDatabase(dataDir) {
     },
     saveMonitorCard(row) {
       statements.saveMonitorCard.run(row.guildId, row.clientId, row.channelId, row.messageId, row.updatedAt);
+    },
+    listMonitorCards(guildId) {
+      return statements.monitorCards.all(guildId).map((row) => ({
+        guildId: row.guild_id, clientId: row.client_id, channelId: row.channel_id, messageId: row.message_id, updatedAt: Number(row.updated_at),
+      }));
+    },
+    deleteMonitorCard(guildId, clientId) {
+      statements.deleteMonitorCard.run(guildId, clientId);
+    },
+    linkedMachines(guildId) {
+      return statements.linkedClients.all(guildId).map(mapClient);
+    },
+    clearMachineLink(guildId, clientId, now) {
+      statements.clearMachine.run(now, guildId, clientId);
     },
     recentLogs(guildId, userId, limit = 8) {
       return statements.recentLogs.all(guildId, userId, limit).map((row) => ({

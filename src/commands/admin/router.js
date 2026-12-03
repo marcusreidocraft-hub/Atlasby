@@ -205,6 +205,10 @@ export async function routeCommand(interaction, app) {
       await present(interaction, app.admin.updateSettings(interaction.guildId, actor, { monitorEnabled: enabled }));
       return;
     }
+    if (sub === "limpar-maquinas") {
+      await present(interaction, app.unlink.ask(interaction.guildId, actor, app.admin.isAdmin(actor)));
+      return;
+    }
     if (sub === "horario") {
       await present(interaction, app.admin.updateSettings(interaction.guildId, actor, { ticket: { hours: interaction.options.getString("texto").trim() } }));
       return;
@@ -239,6 +243,19 @@ export async function routeAdminComponent(interaction, app) {
   if (!app.admin.isAdmin(actor)) {
     await ack(interaction, false);
     await present(interaction, notice("Só um administrador do servidor, ou um cargo de ADMIN_ROLE_IDS, pode fazer isso.", app.config.panelColor));
+    return true;
+  }
+  const clearMachines = /^atlas:admin:machines:(yes|no):([0-9a-f-]{36})$/.exec(id);
+  if (clearMachines) {
+    await ack(interaction, false);
+    if (clearMachines[1] === "no") {
+      await present(interaction, app.unlink.cancel(guildId, actor, clearMachines[2]));
+      return true;
+    }
+    await present(interaction, await app.unlink.confirm(guildId, actor, clearMachines[2], async (channelId, messageId) => {
+      const channel = await interaction.client.channels.fetch(channelId);
+      await channel.messages.delete(messageId);
+    }));
     return true;
   }
   const alert = /^atlas:alert:(on|history|ban):([0-9a-f-]{36})$/.exec(id);
