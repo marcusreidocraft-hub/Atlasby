@@ -32,7 +32,7 @@ O agente que escuta a porta 7474 sobe como SYSTEM, na sessão 0. Essa sessão n�
 
 Com alguém logado, no console ou no RDP, conectado ou só desconectado, o serviço inicia o helper sozinho nessa sessão (`WTSQueryUserToken` e `CreateProcessAsUser`, desktop `winsta0\default`). Não precisa sair da conta e entrar de novo depois de instalar. O instalador também pede para o agente abrir o helper nas sessões que já estão abertas. A tarefa **Ignix Cloud PC Capture** continua no logon, para a próxima entrada.
 
-Sem ninguém logado, o agente entra de novo na conta local. O usuário e a senha vêm do userData (`WindowsUser` e `WindowsPassword`) ou de `.\install-agent.ps1 -WindowsUser "conta" -WindowsPassword "senha"`. A senha fica no segredo LSA `DefaultPassword`, do mesmo jeito que o Autologon da Sysinternals. O registro não recebe `DefaultPassword`. `AutoAdminLogon` e `ForceAutoLogon` ficam ligados, então sair da conta faz o Windows entrar de novo sem reiniciar a VM.
+Sem ninguém logado, o Windows entra de novo na conta local. O autologon é configurado antes da snapshot, com `.\install-agent.ps1 -WindowsUser "conta" -WindowsPassword "senha"`. A senha fica no segredo LSA `DefaultPassword`, do mesmo jeito que o Autologon da Sysinternals, e o registro não recebe `DefaultPassword`. `AutoAdminLogon` e `ForceAutoLogon` ficam ligados, então sair da conta faz o Windows entrar de novo sem reiniciar a VM. Todas as VMs criadas dessa imagem usam a mesma senha do Windows.
 
 Se a sessão não aparecer em cerca de 90 segundos e não houver ninguém conectado, o agente reinicia só o Windows, no máximo duas vezes a cada 6 horas. Ele não desliga a VM na Azure. Enquanto a área de trabalho não existe, vale a imagem de estado.
 
@@ -50,7 +50,7 @@ Se a resposta for que o agente não respondeu, confira se a tarefa está em exec
 
 1. No Sunshine, despareie os aparelhos.
 2. Na pasta do agente, como Administrador, execute `.\prepare-snapshot.ps1`.
-3. O script apaga a config, o registro da VM, o log, o segredo LSA e desliga o autologon. A tarefa do Windows fica instalada. A senha da conta não entra na imagem.
+3. O script apaga a config do agente, o registro da VM, o log e os prints. O autologon fica na imagem, com o segredo LSA. A tarefa do Windows também fica instalada.
 4. Confira que `C:\ProgramData\IgnixCloudPC\agent.config.json` não existe.
 5. Capture a snapshot ou a imagem da galeria.
 
@@ -65,7 +65,9 @@ A tarefa sobe com o Windows. O agente lê o identificador desta VM na Azure. Se 
 
 Quando encontra a config, grava só nesta VM e registra o identificador. Sem config, ele espera e tenta de novo. Não precisa colocar segredo na imagem.
 
-O bot, ao criar uma VM, grava esse userData quando `AGENT_SECRET` está definido. `SUNSHINE_USER` e `SUNSHINE_PASSWORD` são opcionais e entram no mesmo userData. `VM_WINDOWS_USER` e `VM_WINDOWS_PASSWORD` também são opcionais: os dois juntos entram no userData para o logon automático da conta local. A imagem da galeria não traz perfil de sistema, então essa conta é a que o bot reaproveita. Quem cria a VM direto na Azure pode colar o mesmo JSON no userData.
+O bot, ao criar uma VM, grava esse userData quando `AGENT_SECRET` está definido. `SUNSHINE_USER` e `SUNSHINE_PASSWORD` são opcionais e entram no mesmo userData. `VM_WINDOWS_USER` e `VM_WINDOWS_PASSWORD` são opcionais. Se os dois vierem no userData, o agente troca o segredo LSA na primeira inicialização. Se não vierem, a VM continua com o usuário e a senha que já estavam na imagem.
+
+Se a conta local for recriada, ou se a senha do Windows mudar depois (extensão VMAccess, troca de senha no painel ou na Azure), o segredo LSA continua com a senha antiga. O logon automático falha, a tela de entrada aparece e o print cai na imagem de estado até o segredo ser atualizado. Para atualizar, rode de novo `.\install-agent.ps1 -WindowsUser "conta" -WindowsPassword "senha nova"` ou coloque a senha nova no userData e reinicie a VM. A imagem da galeria não traz perfil de sistema, então a Azure não troca essa senha ao criar a VM.
 
 ## Uso proibido
 

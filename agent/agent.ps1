@@ -654,10 +654,14 @@ function Request-WindowsRestartForLogon {
 
 function Watch-ConsoleLogon {
   try {
-    if (-not $script:config -or -not $script:config.WindowsUser -or -not $script:config.WindowsPassword) { return }
-    if (-not (Get-Command Enable-IgnixAutologon -ErrorAction SilentlyContinue)) { return }
-    $enabled = Enable-IgnixAutologon ([string]$script:config.WindowsUser) ([string]$script:config.WindowsPassword)
-    if (-not $enabled) { return }
+    $ready = $false
+    if ($script:config -and $script:config.WindowsUser -and $script:config.WindowsPassword -and (Get-Command Enable-IgnixAutologon -ErrorAction SilentlyContinue)) {
+      $ready = [bool](Enable-IgnixAutologon ([string]$script:config.WindowsUser) ([string]$script:config.WindowsPassword))
+    }
+    if (-not $ready -and (Get-Command Test-IgnixAutologonConfigured -ErrorAction SilentlyContinue)) {
+      $ready = [bool](Test-IgnixAutologonConfigured)
+    }
+    if (-not $ready) { return }
     if (Find-LoggedSession) { $script:missedLogons = 0; return }
     if (Test-AnyoneConnected) { return }
     $script:missedLogons++

@@ -81,7 +81,7 @@ if ($AgentSecret -or ($WindowsUser -and $WindowsPassword)) {
 if ($WindowsUser -and $WindowsPassword) {
   . (Join-Path $dest "autologon.ps1")
   $opened = Enable-IgnixAutologon $WindowsUser $WindowsPassword
-  if ($opened) { Write-Host "Logon automático da conta local configurado. A senha fica no segredo LSA, não no registro." }
+  if ($opened) { Write-Host "Logon automático da conta local configurado. A senha fica no segredo LSA e entra na snapshot. prepare-snapshot.ps1 não apaga esse segredo." }
   else { Write-Host "A conta local não foi encontrada. O logon automático não foi ligado." }
 }
 netsh advfirewall firewall delete rule name="Ignix Cloud PC Agent" | Out-Null

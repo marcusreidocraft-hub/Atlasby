@@ -109,6 +109,13 @@ function Enable-IgnixAutologon([string]$user, [string]$password) {
   return $true
 }
 
+function Test-IgnixAutologonConfigured {
+  $winlogon = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
+  if (-not (Test-Path $winlogon)) { return $false }
+  $values = Get-ItemProperty -Path $winlogon -ErrorAction SilentlyContinue
+  return ([string]$values.AutoAdminLogon -eq "1" -and [string]$values.DefaultUserName)
+}
+
 function Disable-IgnixAutologon {
   try { Enable-IgnixLsa | Out-Null; [IgnixLsa.Vault]::Remove("DefaultPassword") } catch {}
   $winlogon = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"

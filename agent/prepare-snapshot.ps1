@@ -1,4 +1,4 @@
-# Limpa segredo, registro e log antes de capturar a snapshot. A tarefa do Windows permanece.
+# Limpa a config do agente, o registro, os logs e os prints. O logon automático e o segredo LSA ficam na imagem.
 $ErrorActionPreference = "Stop"
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) {
@@ -7,11 +7,6 @@ if (-not $admin) {
 }
 foreach ($task in @("Ignix Cloud PC Agent", "Ignix Cloud PC Capture", "Ignix Cloud PC Guard", "Ignix Cloud PC Sink")) {
   Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
-}
-$autologon = Join-Path $PSScriptRoot "autologon.ps1"
-if (Test-Path $autologon) {
-  . $autologon
-  Disable-IgnixAutologon
 }
 $paths = @(
   "C:\ProgramData\IgnixCloudPC\agent.config.json",
@@ -28,6 +23,6 @@ $paths = @(
 foreach ($path in $paths) {
   if (Test-Path $path) { Remove-Item -Force $path }
 }
-Write-Host "Configuração, registro, log e o segredo LSA do logon automático foram apagados. O autologon ficou desligado."
+Write-Host "Configuração, registro, log e prints apagados. O logon automático e o segredo LSA continuam na imagem."
 Write-Host "Despareie os aparelhos no Sunshine antes de capturar a imagem."
 Write-Host "A tarefa Ignix Cloud PC Agent continua instalada e sobe sozinha na próxima VM."

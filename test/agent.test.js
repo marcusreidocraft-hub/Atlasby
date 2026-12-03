@@ -80,8 +80,13 @@ test("o userData leva a config da VM e a imagem do agente continua vazia", async
   assert.doesNotMatch(running, /LockWorkStation/);
   assert.match(install, /WindowsUser/);
   assert.match(install, /WindowsPassword/);
-  assert.match(prepare, /Disable-IgnixAutologon/);
+  assert.doesNotMatch(prepare, /Disable-IgnixAutologon/);
+  assert.match(prepare, /agent\.config\.json/);
+  assert.match(prepare, /screenshot\.jpg/);
   assert.match(prepare, /autologon-restart\.json/);
   assert.match(guide, /segredo LSA/);
+  assert.match(guide, /autologon fica na imagem/);
+  assert.match(guide, /senha antiga/);
   assert.match(guide, /não bloqueia a tela/);
+  assert.match(running, /Test-IgnixAutologonConfigured/);
 });
