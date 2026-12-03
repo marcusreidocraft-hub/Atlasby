@@ -37,7 +37,7 @@ function world() {
   };
 }
 
-function message({ authorId = USER, bot = false, mentions = [OWNER], permissions = 0n, roleIds = [], reference = null, deleteError = null, timeoutError = null }) {
+function message({ authorId = USER, bot = false, mentions = [OWNER], repliedUser = null, permissions = 0n, roleIds = [], reference = null, deleteError = null, timeoutError = null }) {
   const sent = [];
   const dms = [];
   const timeouts = [];
@@ -61,7 +61,7 @@ function message({ authorId = USER, bot = false, mentions = [OWNER], permissions
         timeouts.push({ ms, reason });
       },
     },
-    mentions: { users: new Map(mentions.map((id) => [id, { id }])) },
+    mentions: { users: new Map(mentions.map((id) => [id, { id }])), repliedUser },
     reference,
     channel: { async send(body) { const row = { body, async delete() { row.removed = true; } }; sent.push(row); return row; } },
     async delete() {
@@ -133,5 +133,36 @@ test("a primeira menção avisa e a segunda cala por 30 minutos", async () => {
   assert.equal(muteFailed.action, "mute-failed");
   assert.match(env.logs.map((item) => item.detail).join("\n"), /Moderar membros/);
   assert.equal(env.repo.mentionStrike(GUILD, USER).count, 1);
+  env.close();
+});
+
+test("resposta com ping ligado conta e com ping desligado não conta", async () => {
+  const env = world();
+  const reference = { messageId: "900000000000000001" };
+  const owner = { id: OWNER };
+  const pingOn = { mentions: { users: new Map([[OWNER, owner]]), repliedUser: owner }, reference };
+  const pingOff = { mentions: { users: new Map(), repliedUser: null }, reference };
+  assert.deepEqual(mentionedProtected(pingOn, [OWNER]), [OWNER]);
+  assert.deepEqual(mentionedProtected(pingOff, [OWNER]), []);
+
+  const first = message({ mentions: [OWNER], repliedUser: owner, reference });
+  const warned = await handleProtectedMention(first, env.app, { now: 1_000, schedule: () => {} });
+  assert.equal(warned.action, "warn");
+  assert.equal(first.deleted, true);
+  assert.match(JSON.stringify(first.sent[0].body), /não marque o dono da Ignix Cloud PC/i);
+
+  const quiet = message({ mentions: [], repliedUser: null, reference });
+  const ignored = await handleProtectedMention(quiet, env.app, { now: 1_500, schedule: () => {} });
+  assert.equal(ignored.action, "ignore");
+  assert.equal(quiet.deleted, false);
+  assert.equal(quiet.sent.length, 0);
+  assert.equal(env.repo.mentionStrike(GUILD, USER).count, 1);
+
+  const second = message({ mentions: [OWNER], repliedUser: owner, reference });
+  const muted = await handleProtectedMention(second, env.app, { now: 2_000, schedule: () => {} });
+  assert.equal(muted.action, "mute");
+  assert.equal(second.deleted, true);
+  assert.equal(second.timeouts[0].ms, MENTION_MUTE_MS);
+  assert.equal(env.repo.mentionStrike(GUILD, USER).count, 0);
   env.close();
 });

@@ -22,8 +22,11 @@ export function protectedIdsOf({ config, settings, applicationOwnerId = "" }) {
 
 export function mentionedProtected(message, protectedIds) {
   const users = message?.mentions?.users;
-  if (!users) return [];
-  return protectedIds.filter((id) => (typeof users.has === "function" ? users.has(id) : Boolean(users[id])));
+  const repliedId = String(message?.mentions?.repliedUser?.id || "");
+  return protectedIds.filter((id) => {
+    const inUsers = Boolean(users && (typeof users.has === "function" ? users.has(id) : users[id]));
+    return inUsers || repliedId === id;
+  });
 }
 
 export function mentionExempt({ authorId, bot, protectedIds, permissions, roleIds, staffRoleIds, guildOwnerId }) {
