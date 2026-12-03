@@ -124,6 +124,8 @@ export function readConfig(env = {}) {
     dataDir: text(env.DATA_DIR) || "data",
     agentSecret: text(env.AGENT_SECRET),
     agentPort: parseAgentPort(env.AGENT_PORT),
+    sunshineUser: text(env.SUNSHINE_USER),
+    sunshinePassword: text(env.SUNSHINE_PASSWORD),
     serverPort: parsePort(env.SERVER_PORT),
     wyzecash: {
       apiKey: text(env.WYZECASH_API_KEY),

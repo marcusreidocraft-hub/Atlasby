@@ -70,6 +70,7 @@ test("a VM especializada nasce da imagem da galeria sem perfil de sistema", asyn
     nicId: "/nic/1", imageId: DEFAULT_GALLERY_IMAGE, imageKind: "gallery", diskGb: 512, disk: "PremiumV2_LRS", spot: true,
   });
   assert.equal(recorded[0].osProfile, undefined);
+  assert.equal(recorded[0].userData, undefined);
   assert.equal(recorded[0].storageProfile.imageReference.id, DEFAULT_GALLERY_IMAGE);
   assert.equal(recorded[0].securityProfile.securityType, "TrustedLaunch");
 });

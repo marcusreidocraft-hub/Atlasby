@@ -112,16 +112,38 @@ test("VM desligada, agente fora e segredo vazio têm avisos próprios", async ()
   }
 });
 
-test("o agente do Windows registra o callback e não aceita outro nome de config", () => {
-  const agent = fs.readFileSync(path.join(process.cwd(), "agent/agent.ps1"), "utf8");
-  const install = fs.readFileSync(path.join(process.cwd(), "agent/install.ps1"), "utf8");
+test("o agente novo não leva segredo na imagem e mantém o PIN antigo", () => {
+  const root = process.cwd();
+  const agent = fs.readFileSync(path.join(root, "agent/agent.ps1"), "utf8");
+  const install = fs.readFileSync(path.join(root, "agent/install-agent.ps1"), "utf8");
+  const prepare = fs.readFileSync(path.join(root, "agent/prepare-snapshot.ps1"), "utf8");
+  const remove = fs.readFileSync(path.join(root, "agent/uninstall-agent.ps1"), "utf8");
+  const guide = fs.readFileSync(path.join(root, "agent/LEIA-ME.md"), "utf8");
+  const shortcut = fs.readFileSync(path.join(root, "agent/install.ps1"), "utf8");
   assert.match(agent, /class LocalTrust2/);
   assert.match(agent, /RemoteCertificateValidationCallback Callback/);
   assert.match(agent, /ServerCertificateValidationCallback = \[AtlasCloudPC\.LocalTrust2\]::Callback/);
-  assert.match(agent, /C:\\ProgramData\\AtlasCloudPC\\agent\.log/);
+  assert.match(agent, /request\.RequestUri\.Host == "127\.0\.0\.1"/);
+  assert.match(agent, /\/api\/pin/);
+  assert.match(agent, /\/unpair-all/);
+  assert.match(agent, /\/health/);
+  assert.match(agent, /userData/);
+  assert.match(agent, /vmId/);
+  assert.match(agent, /AtlasCloudPC/);
+  assert.match(agent, /agent\.config\.json/);
+  assert.doesNotMatch(agent, /AgentSecret"\s*:\s*"[^"]+/);
   assert.doesNotMatch(agent, /LocalTrust\]::Allow/);
-  assert.match(install, /Não encontrei agent\.config\.json/);
-  assert.doesNotMatch(install, /agent\.config \(1\)/);
+  assert.match(install, /Não encontrei agent\.ps1/);
+  assert.match(install, /RestartCount 999/);
+  assert.match(install, /Ignix Cloud PC Agent/);
+  assert.match(shortcut, /install-agent\.ps1/);
+  assert.match(prepare, /agent\.config\.json/);
+  assert.match(prepare, /registration\.json/);
+  assert.match(remove, /Unregister-ScheduledTask/);
+  assert.match(guide, /7474/);
+  assert.match(guide, /prepare-snapshot\.ps1/);
+  assert.match(guide, /IGNIX CLOUD/);
+  assert.doesNotMatch(`${agent}\n${install}\n${prepare}\n${guide}`, /pin"\s*:\s*"\d{4}"/);
 });
 
 test("desparear só chama o agente depois da confirmação", async () => {

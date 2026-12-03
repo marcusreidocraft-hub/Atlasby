@@ -33,6 +33,8 @@ Sem `ALLOWED_GUILD_IDS` o bot sobe, mas não registra comandos nem responde.
 | `DATA_DIR` | `data` | pasta do `atlas.sqlite` |
 | `AGENT_SECRET` | vazio | segredo igual em todas as VMs. Vazio desliga o PIN |
 | `AGENT_PORT` | `7474` | porta do agente dentro da VM |
+| `SUNSHINE_USER` | vazio | usuário do Sunshine no userData da VM nova. Não entra na imagem |
+| `SUNSHINE_PASSWORD` | vazio | senha do Sunshine no userData da VM nova. Não entra na imagem |
 | `SERVER_PORT` | vazio | porta do webhook. Vazio desliga o servidor HTTP |
 | `PUBLIC_URL` | vazio | origem HTTPS do webhook, sem barra no fim |
 | `WYZECASH_API_KEY` | vazio | chave `wyze_…` da WyzeCash. Vazio desliga a cobrança |
@@ -173,17 +175,9 @@ O log vai para `ADMIN_LOG_CHANNEL_ID` ou para o canal de `/configurar logs`, e t
 
 ## Agente na VM
 
-Todas as máquinas usam o mesmo `AGENT_SECRET`. Ele entra no bot e no `agent.config.json` da imagem base. Uma VM criada dessa imagem já fala com o bot, sem token por cliente.
+O passo a passo completo está em `agent/LEIA-ME.md`. O agente novo não grava segredo, identificador nem PIN na imagem. Na primeira inicialização de cada VM ele lê o userData da Azure, ou as tags `ignix-agent-secret`, `ignix-sunshine-user` e `ignix-sunshine-password`, e só então grava a config naquela máquina. A tarefa **Ignix Cloud PC Agent** sobe com o Windows e reinicia se o processo cair. Antes da snapshot, `agent/prepare-snapshot.ps1` apaga config, registro e log.
 
-1. Na VM base, instale o Sunshine e defina o usuário e a senha do painel web.
-2. Copie a pasta `agent` para a VM.
-3. Preencha `agent/agent.config.json`: `AgentSecret` com o mesmo valor de `AGENT_SECRET`, `SunshineUser` e `SunshinePassword` com o painel do Sunshine. `AgentPort` fica `7474` se você não mudar `AGENT_PORT`.
-4. Abra o PowerShell como Administrador nessa pasta e execute `.\install.ps1`.
-5. O instalador copia os arquivos para `C:\ProgramData\AtlasCloudPC\`, libera a porta TCP no firewall do Windows e registra a tarefa **Ignix Cloud PC Agent**. Ela sobe com o Windows, como SYSTEM, reinicia após falha e não tem limite de tempo.
-6. No grupo de segurança da Azure, libere entrada TCP `7474` para o endereço de saída do bot. O bot chama `http://<IP público da VM>:7474`.
-7. Confira o agente e capture a imagem. As próximas VMs saem com o agente e o mesmo segredo.
-
-O agente escuta `http://+:7474/` e só aceita `Authorization: Bearer` com comparação em tempo constante. Falhas de início, do listener e do Sunshine ficam em `C:\ProgramData\AtlasCloudPC\agent.log`, sem PIN e sem segredo. Se `agent.config.json` não estiver ao lado do instalador, a instalação para e avisa. `POST /pin` manda `{pin, name:"Cliente"}` ao Sunshine em `https://127.0.0.1:47990/api/pin`. O certificado autoassinado só é aceito nesse endereço. `POST /unpair-all` chama `/api/clients/unpair-all`. `GET /health` diz se o agente está online. O PIN não é gravado em log.
+O bot continua chamando `http://<IP público>:7474` com `Authorization: Bearer` e o `AGENT_SECRET`. Os caminhos são `GET /health`, `POST /pin` e `POST /unpair-all`. Uma VM que ainda roda o agente antigo não precisa ser reinstalada. `SUNSHINE_USER` e `SUNSHINE_PASSWORD` são opcionais: quando existem, o bot coloca os dois no userData da VM nova, junto com o segredo. No grupo de segurança, libere entrada TCP `7474` para o endereço de saída do bot.
 
 Sem `AGENT_SECRET`, o bot avisa o administrador e não chama a VM. Se a VM estiver desligada, a resposta pede para ligá-la. Se o agente não responder em 12 segundos, a mensagem é: "Agente da VM não respondeu, tente de novo em instantes".
 

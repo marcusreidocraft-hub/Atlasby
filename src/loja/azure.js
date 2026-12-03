@@ -1,4 +1,5 @@
 import { pickQuotas } from "../assinatura/model.js";
+import { applyAgentUserData } from "../services/agent-bootstrap.js";
 import { buildDataDisk, buildSpecializedVm, parseGalleryImage, preferVersion } from "./image.js";
 
 function idOf(subscription, group, provider, ...parts) {
@@ -118,7 +119,7 @@ export function createAzureProvisioner(config, deps = {}) {
           dataDisks: state.dataDiskId ? [{ lun: 0, name: state.names.data, createOption: "Attach", managedDisk: { id: state.dataDiskId, storageAccountType: "PremiumV2_LRS" } }] : [],
         });
       if (state.ownerId) parameters.tags = { ...(parameters.tags || {}), "ignix-owner": String(state.ownerId) };
-      const created = await client.virtualMachines.beginCreateOrUpdateAndWait(state.group, state.names.vm, parameters);
+      const created = await client.virtualMachines.beginCreateOrUpdateAndWait(state.group, state.names.vm, applyAgentUserData(parameters, config));
       return created.id;
     },
     async listImageVersions(imageId) {
