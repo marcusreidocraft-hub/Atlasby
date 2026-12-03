@@ -10,6 +10,7 @@ import { buildInventory } from "./vm-inventory.js";
 import { validateAccess, validateIdentity, validateSchedule, validateSpecs } from "./fields.js";
 import { specsFromSize } from "./vm-size.js";
 import { expiryFrom, formatDate, startOfToday } from "./plans.js";
+import { renderStatusPng } from "./vm-card.js";
 
 const PAGE = 5;
 const DRAFT_MS = 30 * 60 * 1000;
@@ -35,7 +36,7 @@ function screenMessage(error) {
   if (error === "unconfigured") return "O agente não está configurado. Defina AGENT_SECRET no host.";
   if (error === "noip") return "Esta máquina não tem IP público. Nada foi pedido.";
   if (error === "timeout" || error === "offline") return "Agente da VM não respondeu, tente de novo em instantes";
-  if (error === "noscreen") return "Não há uma sessão com área de trabalho. A pessoa precisa estar logada na VM. Desconectar o RDP sem sair da conta ainda mostra a tela. Sair da conta, não.";
+  if (error === "noscreen") return "O agente respondeu sem a área de trabalho. A imagem de estado não pôde ser gerada.";
   return "O print não chegou. Tente de novo em instantes.";
 }
 
@@ -68,9 +69,26 @@ export function createAdmin({ config, repo, audit, sealer, emojis, now, infra, s
       if (!client) return notice("Este membro não tem máquina cadastrada.", config.panelColor);
       if (client.powerStatus === "desligada") return notice("A VM está desligada. Ligue a máquina primeiro.", config.panelColor);
       const shot = await sunshine?.screenshot?.(client.publicIp);
-      if (!shot?.ok) return notice(screenMessage(shot?.error), config.panelColor);
+      if (!shot?.ok && shot?.error !== "noscreen") return notice(screenMessage(shot?.error), config.panelColor);
       await logged(actor, "tela", client.userId, client.machineName, "Print da máquina solicitado.");
-      return renderScreen(client, shot.bytes, shot.type);
+      if (!shot?.ok) {
+        try {
+          const stats = await sunshine?.stats?.(client.publicIp).catch(() => null);
+          const machine = stats?.ok ? stats.machine || {} : {};
+          const png = await renderStatusPng({
+            hostname: machine.hostname || client.machineName,
+            reason: "Nenhum usuário logado",
+            time: new Date(now()).toISOString().slice(0, 19).replace("T", " "),
+            cpu: machine.cpuPercent == null ? "não informado" : `${machine.cpuPercent}%`,
+            ram: machine.ramUsedMb == null ? "não informado" : `${machine.ramUsedMb} MB de ${machine.ramTotalMb ?? "?"} MB`,
+          });
+          return renderScreen(client, png, "image/png", "Sem área de trabalho. A imagem mostra o estado da VM.");
+        } catch {
+          return notice(screenMessage("noscreen"), config.panelColor);
+        }
+      }
+      const note = shot.screen === "status" ? "Sem área de trabalho. A imagem mostra o estado da VM." : "";
+      return renderScreen(client, shot.bytes, shot.type, note);
     },
     addPicker(guildId) {
       return renderAddPicker(config.panelColor, emojis.pack(guildId));

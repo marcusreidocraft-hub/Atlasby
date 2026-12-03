@@ -92,6 +92,17 @@ test("o cartão do monitoramento é roxo e a VM offline não pede print", () => 
   });
   assert.match(JSON.stringify(offline), /offline/i);
   assert.equal(offline.files, undefined);
+  const quiet = renderMonitorCard({
+    client: { userId: CLIENT, machineName: "Mesa", planType: "mensal", publicIp: IP },
+    machine: { cpuPercent: 4, ramUsedMb: 1024, ramTotalMb: 16384 },
+    noScreen: true,
+    at: Date.now(),
+    image: JPEG,
+  });
+  const quietJson = JSON.stringify(quiet);
+  assert.match(quietJson, /online, sem tela/);
+  assert.doesNotMatch(quietJson, /offline/i);
+  assert.match(quietJson, /attachment:\/\/tela\.jpg/);
   assert.match(fs.readFileSync(path.join(process.cwd(), "agent/agent.ps1"), "utf8"), /\/stats/);
   assert.equal(adminCommands().find((command) => command.name === "configurar").options.some((option) => option.name === "monitoramento"), true);
 });
@@ -120,6 +131,31 @@ test("o ciclo edita a mensagem da VM e espera entre uma e outra", async () => {
     assert.equal(off.updated, 1);
     assert.equal(env.calls.length, 4);
     assert.match(JSON.stringify(channel.edited.at(-1).payload), /offline/i);
+    env.repo.updatePower("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "ligada", 3);
+    const quietAgent = {
+      configured: true,
+      async stats() {
+        env.calls.push("stats");
+        return { ok: true, machine: { hostname: "mesa", cpuPercent: 4, ramUsedMb: 1024, ramTotalMb: 16384, diskFreeGb: 10, diskTotalGb: 512, uptimeSeconds: 60 } };
+      },
+      async screenshot() {
+        env.calls.push("shot");
+        return { ok: true, bytes: JPEG, type: "image/jpeg", screen: "status" };
+      },
+    };
+    const { createMonitor } = await import("../src/monitor/cycle.js");
+    const monitor = createMonitor({ config: { monitorChannelId: CHANNEL }, repo: env.repo, sunshine: quietAgent, now: () => Date.parse("2026-12-03T22:00:00.000Z") });
+    const quiet = await monitor.cycle(channel, async () => {});
+    assert.equal(quiet.updated, 1);
+    const quietPayload = JSON.stringify(channel.edited.at(-1).payload);
+    assert.match(quietPayload, /online, sem tela/);
+    assert.match(quietPayload, /attachment:\/\/tela\.jpg/);
+    quietAgent.screenshot = async () => ({ ok: false, error: "noscreen" });
+    const missing = await monitor.cycle(channel, async () => {});
+    assert.equal(missing.updated, 1);
+    const missingPayload = channel.edited.at(-1).payload;
+    assert.match(JSON.stringify(missingPayload), /online, sem tela/);
+    assert.equal(missingPayload.files[0].name, "tela.png");
     env.repo.saveMonitorCard({ guildId: GUILD, clientId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", channelId: CHANNEL, messageId: "apagada", updatedAt: 1 });
     env.repo.updatePower("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "ligada", 3);
     const replaced = await env.app.monitor.cycle(channel, async () => {});

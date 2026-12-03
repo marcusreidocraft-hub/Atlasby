@@ -28,9 +28,13 @@ Um administrador pede o print com `/tela`. O bot chama `GET /screenshot` com o m
 
 ## Print da tela
 
-O agente que escuta a porta 7474 sobe como SYSTEM, na sessão 0. Essa sessão não enxerga a área de trabalho. Por isso o instalador registra a tarefa **Ignix Cloud PC Capture**, que abre `capture.ps1` no logon de cada usuário. É esse programa, na sessão de quem está logado, que faz a captura quando o bot pede.
+O agente que escuta a porta 7474 sobe como SYSTEM, na sessão 0. Essa sessão não enxerga a área de trabalho. Quem tira o print é o `capture.ps1`, aberto na sessão certa.
 
-Depois de instalar, entre na conta da VM uma vez para a tarefa de captura iniciar. Ela continua rodando se a pessoa só desconectar o RDP, sem sair da conta: a sessão fica desconectada e a área de trabalho continua lá. Se a pessoa sair da conta, ou se ninguém estiver logado, o print responde que não há tela. A tela de bloqueio do Windows pode sair preta ou só com a tela de bloqueio.
+Com alguém logado, no console ou no RDP, conectado ou só desconectado, o serviço inicia o helper sozinho nessa sessão (`WTSQueryUserToken` e `CreateProcessAsUser`, desktop `winsta0\default`). Não precisa sair da conta e entrar de novo depois de instalar. O instalador também pede para o agente abrir o helper nas sessões que já estão abertas. A tarefa **Ignix Cloud PC Capture** continua no logon, para a próxima entrada.
+
+Sem ninguém logado, o helper sobe como SYSTEM no desktop `winsta0\Winlogon` da sessão do console e tenta a tela de entrada. Se a captura falhar, sair preta, não houver GPU ou não houver sessão, o agente devolve um JPEG roxo da IGNIX CLOUD com o hostname, "Nenhum usuário logado" ou "Tela bloqueada", a hora, a CPU e a RAM. `/tela` e o monitoramento mostram essa imagem.
+
+Desconectar o RDP sem sair da conta deixa a sessão viva, mas o Windows pode parar de desenhar a área de trabalho. O print sai preto por isso. Só nesse caso, com a sessão já desconectada e fora do console, o agente usa `tscon` para levar essa sessão ao console. Isso não encerra a conta nem mexe numa sessão de RDP que ainda está conectada. Quando a pessoa entra de novo, o Windows devolve a mesma sessão. Se mesmo assim a tela continuar preta, vale a imagem de estado, com o texto "Tela bloqueada".
 
 O print não entra na imagem. `prepare-snapshot.ps1` apaga qualquer JPEG temporário.
 
@@ -75,7 +79,7 @@ O agente manda esses dados no mesmo aviso: uso de CPU, RAM total e em uso, disco
 
 A cada 2 minutos o bot pede `GET /stats` e `GET /screenshot` de cada VM ligada. O intervalo muda com `MONITOR_INTERVAL_SECONDS`. O canal é outro, se quiser: `/configurar canal-monitoramento`, ou `MONITOR_CHANNEL_ID`. `/configurar monitoramento` liga e desliga.
 
-Cada VM tem uma mensagem só. O ciclo seguinte edita essa mensagem, em vez de publicar outra. A fila espera um pouco entre uma VM e a seguinte. VM desligada, ou agente sem resposta, aparece como offline. A mensagem é roxa, da IGNIX CLOUD, com o print, o cliente, o plano, o nome, o IP, CPU, RAM, disco, tempo ligado e a hora.
+Cada VM tem uma mensagem só. O ciclo seguinte edita essa mensagem, em vez de publicar outra. A fila espera um pouco entre uma VM e a seguinte. VM desligada, ou agente sem resposta, aparece como offline. VM ligada com o agente no ar e sem área de trabalho aparece como **online, sem tela**, com a imagem de estado. A mensagem é roxa, da IGNIX CLOUD, com o print, o cliente, o plano, o nome, o IP, CPU, RAM, disco, tempo ligado e a hora.
 
 Desconectar o RDP sem sair da conta não desliga o bloqueio. Ele sobe com o Windows, como SYSTEM.
 
@@ -87,7 +91,7 @@ Libere entrada TCP `7474` só para o endereço de saída do bot. As portas do Mo
 
 Não é obrigatório reinstalar. O bot continua chamando `GET /health`, `POST /pin` e `POST /unpair-all` com o mesmo Bearer. Uma VM antiga segue funcionando.
 
-Para trocar o programa, execute `.\install-agent.ps1` nessa VM. Se a config antiga ainda estiver em `C:\ProgramData\AtlasCloudPC\agent.config.json`, o agente novo usa esse arquivo. `.\uninstall-agent.ps1` remove a tarefa e a pasta nova. `-RemoveLegacy` também apaga a pasta antiga.
+Para trocar o programa, execute `.\install-agent.ps1` nessa VM. O print que funciona com ou sem alguém logado exige esse instalador de novo: `.\install-agent.ps1 -AgentSecret "o mesmo do bot"`. Se a config já está na VM, `.\install-agent.ps1` sozinho atualiza os arquivos e conserva o segredo. Não precisa sair e entrar de novo. Se a config antiga ainda estiver em `C:\ProgramData\AtlasCloudPC\agent.config.json`, o agente novo usa esse arquivo. `.\uninstall-agent.ps1` remove a tarefa e a pasta nova. `-RemoveLegacy` também apaga a pasta antiga.
 
 ## Desinstalar
 

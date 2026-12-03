@@ -8,6 +8,7 @@ import { adminCommands } from "../src/commands/admin/commands.js";
 import { readConfig } from "../src/config.js";
 import { openDatabase } from "../src/db/database.js";
 import { createSunshineAgent, imageKind } from "../src/services/sunshine.js";
+import { renderStatusPng, statusScreenSvg } from "../src/services/vm-card.js";
 
 const GUILD = "100000000000000001";
 const CLIENT = "200000000000000001";
@@ -76,6 +77,38 @@ test("o cliente pede o JPEG autenticado e recusa tela ausente", async () => {
   assert.equal((await createSunshineAgent({ secret: "" }).screenshot(IP)).error, "unconfigured");
 });
 
+test("o agente abre a captura na sessão e sempre devolve uma imagem", async () => {
+  const root = process.cwd();
+  const agent = fs.readFileSync(path.join(root, "agent/agent.ps1"), "utf8");
+  const capture = fs.readFileSync(path.join(root, "agent/capture.ps1"), "utf8");
+  const install = fs.readFileSync(path.join(root, "agent/install-agent.ps1"), "utf8");
+  assert.match(agent, /WTSQueryUserToken/);
+  assert.match(agent, /CreateProcessAsUser/);
+  assert.match(agent, /winsta0\\default/);
+  assert.match(agent, /winsta0\\Winlogon/);
+  assert.match(agent, /X-Ignix-Screen/);
+  assert.match(agent, /Nenhum usuário logado/);
+  assert.match(agent, /Tela bloqueada/);
+  assert.match(agent, /FromArgb\(124, 58, 237\)/);
+  assert.match(agent, /\$state -ne 4/);
+  assert.match(agent, /tscon\.exe/);
+  assert.doesNotMatch(agent, /logoff|rwinsta/i);
+  assert.doesNotMatch(agent, /CopyFromScreen/);
+  assert.match(capture, /CopyFromScreen/);
+  assert.match(capture, /\$Desktop/);
+  assert.match(capture, /screenshot\.blank/);
+  assert.match(install, /sessões já abertas/);
+  assert.match(install, /-Desktop user/);
+  const svg = statusScreenSvg({ hostname: "VM-1", reason: "Tela bloqueada", time: "2026-12-03 22:00:00", cpu: "3%", ram: "1024 MB de 16384 MB" });
+  assert.match(svg, /IGNIX CLOUD/);
+  assert.match(svg, /#7c3aed/);
+  assert.match(svg, /VM-1/);
+  assert.match(svg, /Tela bloqueada/);
+  const png = await renderStatusPng({ hostname: "VM-1", reason: "Nenhum usuário logado", time: "2026-12-03 22:00:00", cpu: "3%", ram: "1024 MB de 16384 MB" });
+  assert.equal(png[0], 0x89);
+  assert.equal(png[1], 0x50);
+});
+
 test("só administrador recebe o print da VM", async () => {
   const calls = [];
   const sunshine = {
@@ -108,7 +141,9 @@ test("só administrador recebe o print da VM", async () => {
 
     sunshine.screenshot = async () => ({ ok: false, error: "noscreen" });
     const none = await env.app.admin.screen(GUILD, { id: ADMIN, guildId: GUILD, permissions: 8n, roleIds: [], owner: true }, CLIENT);
-    assert.match(JSON.stringify(none), /logada na VM/);
+    assert.match(JSON.stringify(none), /Sem área de trabalho/);
+    assert.equal(none.files[0].name, "tela.png");
+    assert.equal(none.files[0].attachment[0], 0x89);
     const guide = fs.readFileSync(path.join(process.cwd(), "agent/LEIA-ME.md"), "utf8");
     assert.match(guide, /GET \/screenshot/);
     assert.match(guide, /desconectar o RDP/i);

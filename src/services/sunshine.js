@@ -98,7 +98,8 @@ export function createSunshineAgent({ secret = "", port = 7474, timeoutMs = 12_0
           const bytes = Buffer.from(await response.arrayBuffer());
           const kind = imageKind(bytes);
           if (!response.ok || !kind || bytes.length > 4_000_000) return { ok: false, error: "imagem" };
-          return { ok: true, bytes, type: kind };
+          const screenHeader = String(response.headers?.get?.("x-ignix-screen") || "").toLowerCase();
+          return { ok: true, bytes, type: kind, screen: screenHeader === "status" ? "status" : "desktop" };
         }
         let payload = null;
         try {

@@ -35,10 +35,10 @@ function fallbackLines(client, now, emojis) {
   ].join("\n");
 }
 
-export function renderScreen(client, image, type = "image/jpeg") {
+export function renderScreen(client, image, type = "image/jpeg", note = "") {
   const name = type === "image/png" ? "tela.png" : "tela.jpg";
   const payload = container(CLIENT_ACCENT, (root) => {
-    root.addTextDisplayComponents(text(`## Tela\n**IGNIX CLOUD**\n${client.clientName} · ${client.machineName}`));
+    root.addTextDisplayComponents(text(["## Tela", "**IGNIX CLOUD**", `${client.clientName} · ${client.machineName}`, note].filter(Boolean).join("\n")));
     root.addSeparatorComponents(separator());
     root.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(
       new MediaGalleryItemBuilder().setURL(`attachment://${name}`).setDescription("Tela da máquina"),

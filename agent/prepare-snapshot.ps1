@@ -15,6 +15,7 @@ $paths = @(
   "C:\ProgramData\IgnixCloudPC\screenshot.request",
   "C:\ProgramData\IgnixCloudPC\screenshot.ready",
   "C:\ProgramData\IgnixCloudPC\screenshot.jpg",
+  "C:\ProgramData\IgnixCloudPC\screenshot.blank",
   "C:\ProgramData\AtlasCloudPC\agent.config.json",
   "C:\ProgramData\AtlasCloudPC\agent.log"
 )

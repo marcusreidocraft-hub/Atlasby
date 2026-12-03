@@ -1,3 +1,4 @@
+import { renderStatusPng } from "../services/vm-card.js";
 import { publicIpv4 } from "../services/sunshine.js";
 import { monitorChannelId, renderMonitorCard } from "./panel.js";
 
@@ -15,11 +16,29 @@ async function sample(sunshine, client) {
     sunshine.stats?.(client.publicIp).catch(() => ({ ok: false })),
     sunshine.screenshot?.(client.publicIp).catch(() => ({ ok: false })),
   ]);
-  if (!stats?.ok && !shot?.ok) return { offline: true, machine: {}, image: null };
+  if (!stats?.ok && !shot?.ok) {
+    const health = await sunshine.health?.(client.publicIp).catch(() => ({ ok: false }));
+    if (!health?.ok) return { offline: true, noScreen: false, machine: {}, image: null, imageType: "" };
+    return { offline: false, noScreen: true, machine: {}, image: null, imageType: "" };
+  }
   return {
     offline: false,
+    noScreen: !shot?.ok || shot.screen === "status",
     machine: stats?.ok ? stats.machine || {} : {},
     image: shot?.ok ? shot.bytes : null,
+    imageType: shot?.ok ? (shot.type || "image/jpeg") : "",
+  };
+}
+
+function statusFacts(client, machine, at) {
+  const used = machine.ramUsedMb;
+  const total = machine.ramTotalMb;
+  return {
+    hostname: machine.hostname || client.machineName || "VM",
+    reason: "Nenhum usuário logado",
+    time: new Date(at).toISOString().slice(0, 19).replace("T", " "),
+    cpu: machine.cpuPercent == null ? "não informado" : `${machine.cpuPercent}%`,
+    ram: used == null ? "não informado" : `${used} MB de ${total ?? "?"} MB`,
   };
 }
 
@@ -51,12 +70,22 @@ export function createMonitor({ config, repo, sunshine, now }) {
           const channelId = monitorChannelId(settings, config);
           if (!channelId) continue;
           const sampleResult = await sample(sunshine, client);
+          let image = sampleResult.image;
+          let imageType = sampleResult.imageType || "image/jpeg";
+          if (!sampleResult.offline && sampleResult.noScreen && !image) {
+            try {
+              image = await renderStatusPng(statusFacts(client, sampleResult.machine, now()));
+              imageType = "image/png";
+            } catch {}
+          }
           const payload = renderMonitorCard({
             client,
             machine: sampleResult.machine,
             offline: sampleResult.offline,
+            noScreen: sampleResult.noScreen,
             at: now(),
-            image: sampleResult.image,
+            image,
+            imageType,
           });
           const messageId = await publish(discord, channelId, repo.monitorCard(client.guildId, client.id), payload);
           if (messageId) {

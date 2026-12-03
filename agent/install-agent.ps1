@@ -59,8 +59,7 @@ $trigger = New-ScheduledTaskTrigger -AtStartup
 $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
 Register-ScheduledTask -TaskName "Ignix Cloud PC Agent" -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
-Start-ScheduledTask -TaskName "Ignix Cloud PC Agent"
-$captureAction = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dest\capture.ps1`""
+$captureAction = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dest\capture.ps1`" -Desktop user"
 $captureTrigger = New-ScheduledTaskTrigger -AtLogOn
 $users = (New-Object System.Security.Principal.SecurityIdentifier("S-1-5-32-545")).Translate([System.Security.Principal.NTAccount]).Value
 $capturePrincipal = New-ScheduledTaskPrincipal -GroupId $users -RunLevel Limited
@@ -73,6 +72,12 @@ foreach ($pair in @(
   Register-ScheduledTask -TaskName $pair.Name -Action $taskAction -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
   Start-ScheduledTask -TaskName $pair.Name
 }
-Write-Host "Agente da IGNIX CLOUD instalado. Ele sobe com o Windows e reinicia se cair. O print sobe no logon do usuário, porque a sessão do serviço não vê a área de trabalho."
+Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+  $line = [string]$_.CommandLine
+  $line -match 'IgnixCloudPC\\agent\.ps1' -or $line -match 'IgnixCloudPC\\capture\.ps1'
+} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-ScheduledTask -TaskName "Ignix Cloud PC Agent"
+Write-Host "Agente da IGNIX CLOUD instalado. Ele sobe com o Windows e reinicia se cair."
+Write-Host "O print começa agora nas sessões já abertas. Não precisa sair da conta e entrar de novo."
 Write-Host "O bloqueio de sites e programas proibidos já entra na imagem. A lista não fica editável pelo usuário comum."
 Write-Host "A imagem ainda não deve levar segredo."
