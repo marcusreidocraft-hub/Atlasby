@@ -4,7 +4,7 @@ import { DEFAULT_PROTECTED_USER_ID } from "../config.js";
 import { attendanceOf } from "../loja/attendance.js";
 
 export const MENTION_MUTE_MS = 30 * 60 * 1000;
-export const MENTION_WARN_MS = 10_000;
+export const MENTION_FALLBACK_MS = 5_000;
 const SNOWFLAKE = /^\d{17,20}$/;
 
 export function ownerIdFromApplication(application) {
@@ -95,19 +95,23 @@ export async function handleProtectedMention(message, app, { applicationOwnerId 
   const previous = app.repo.mentionStrike(message.guildId, message.author.id);
   const decision = nextMentionStrike(previous, now, app.config.mentionWindowMs || 24 * 60 * 60 * 1000);
   const accent = app.config.panelColor;
+  const notify = async (text) => {
+    const delivered = await message.author.send?.(panel(text, accent)).then(() => true).catch(() => false);
+    if (delivered) return "dm";
+    const sent = await message.channel?.send?.(panel(`<@${message.author.id}>, ${text}`, accent, message.author.id)).catch(() => null);
+    if (sent?.delete) schedule(() => sent.delete().catch(() => {}), MENTION_FALLBACK_MS);
+    return sent ? "channel" : "none";
+  };
   if (decision.action === "warn") {
     app.repo.saveMentionStrike({ guildId: message.guildId, userId: message.author.id, ...decision.next });
-    const body = panel(`<@${message.author.id}>, não marque o dono da Ignix Cloud PC. Se repetir, você fica 30 minutos sem falar.`, accent, message.author.id);
-    const sent = await message.channel?.send?.(body).catch(() => null);
-    if (sent?.delete) schedule(() => sent.delete().catch(() => {}), MENTION_WARN_MS);
-    await message.author.send?.(panel("Não marque o dono da Ignix Cloud PC. Se repetir, você fica 30 minutos sem falar.", accent)).catch(() => {});
+    const where = await notify("Não marque o dono da Ignix Cloud PC. Se repetir, você fica 30 minutos sem falar.");
     await app.audit?.record?.({
       guildId: message.guildId,
       actorId: message.author.id,
       action: "menção_dono",
-      detail: deleted ? "Mensagem apagada. Aviso enviado." : "Aviso enviado. A mensagem não saiu do canal.",
+      detail: deleted ? `Mensagem apagada. Aviso no ${where === "dm" ? "privado" : "canal"}.` : "Aviso enviado. A mensagem não saiu do canal.",
     }).catch(() => {});
-    return { action: "warn", deleted };
+    return { action: "warn", deleted, where };
   }
 
   try {
@@ -124,15 +128,12 @@ export async function handleProtectedMention(message, app, { applicationOwnerId 
     return { action: "mute-failed", deleted };
   }
   app.repo.saveMentionStrike({ guildId: message.guildId, userId: message.author.id, ...decision.next });
-  const muted = panel(`<@${message.author.id}>, você marcou o dono da Ignix Cloud PC de novo. Ficou 30 minutos sem falar.`, accent, message.author.id);
-  const sent = await message.channel?.send?.(muted).catch(() => null);
-  if (sent?.delete) schedule(() => sent.delete().catch(() => {}), MENTION_WARN_MS);
-  await message.author.send?.(panel("Você marcou o dono da Ignix Cloud PC de novo. Ficou 30 minutos sem falar.", accent)).catch(() => {});
+  const where = await notify("Você marcou o dono da Ignix Cloud PC de novo. Ficou 30 minutos sem falar.");
   await app.audit?.record?.({
     guildId: message.guildId,
     actorId: message.author.id,
     action: "menção_dono",
-    detail: "Mensagem apagada. 30 minutos sem falar.",
+    detail: `Mensagem apagada. 30 minutos sem falar. Aviso no ${where === "dm" ? "privado" : "canal"}.`,
   }).catch(() => {});
-  return { action: "mute", deleted };
+  return { action: "mute", deleted, where };
 }

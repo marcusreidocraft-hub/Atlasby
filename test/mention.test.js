@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { openDatabase } from "../src/db/database.js";
 import { readConfig } from "../src/config.js";
-import { handleProtectedMention, mentionedProtected, mentionExempt, nextMentionStrike, ownerIdFromApplication, protectedIdsOf, MENTION_MUTE_MS, MENTION_WARN_MS } from "../src/mention/guard.js";
+import { handleProtectedMention, mentionedProtected, mentionExempt, nextMentionStrike, ownerIdFromApplication, protectedIdsOf, MENTION_MUTE_MS, MENTION_FALLBACK_MS } from "../src/mention/guard.js";
 
 const GUILD = "100000000000000001";
 const OWNER = "100000000000000009";
@@ -37,7 +37,7 @@ function world() {
   };
 }
 
-function message({ authorId = USER, bot = false, mentions = [OWNER], repliedUser = null, permissions = 0n, roleIds = [], reference = null, deleteError = null, timeoutError = null }) {
+function message({ authorId = USER, bot = false, mentions = [OWNER], repliedUser = null, permissions = 0n, roleIds = [], reference = null, deleteError = null, timeoutError = null, dmError = null }) {
   const sent = [];
   const dms = [];
   const timeouts = [];
@@ -51,7 +51,10 @@ function message({ authorId = USER, bot = false, mentions = [OWNER], repliedUser
     author: {
       id: authorId,
       bot,
-      async send(body) { dms.push(body); },
+      async send(body) {
+        if (dmError) throw dmError;
+        dms.push(body);
+      },
     },
     member: {
       permissions: { bitfield: permissions },
@@ -94,7 +97,7 @@ test("só menção real conta, e a equipe fica de fora", () => {
   assert.equal(nextMentionStrike({ count: 1, updatedAt: 10 }, 20, 24 * hour).action, "mute");
   assert.equal(nextMentionStrike({ count: 1, updatedAt: 10 }, 10 + 25 * hour, 24 * hour).action, "warn");
   assert.equal(MENTION_MUTE_MS, 30 * 60 * 1000);
-  assert.equal(MENTION_WARN_MS, 10_000);
+  assert.equal(MENTION_FALLBACK_MS, 5_000);
 });
 
 test("a primeira menção avisa e a segunda cala por 30 minutos", async () => {
@@ -103,17 +106,20 @@ test("a primeira menção avisa e a segunda cala por 30 minutos", async () => {
   const first = message({});
   const warned = await handleProtectedMention(first, env.app, { now: 1_000, schedule: (fn, ms) => timers.push(ms) });
   assert.equal(warned.action, "warn");
+  assert.equal(warned.where, "dm");
   assert.equal(first.deleted, true);
-  assert.match(JSON.stringify(first.sent[0].body), /não marque o dono da Ignix Cloud PC/i);
-  assert.equal(first.dms.length, 1);
-  assert.deepEqual(timers, [10_000]);
+  assert.equal(first.sent.length, 0);
+  assert.match(JSON.stringify(first.dms[0]), /Não marque o dono da Ignix Cloud PC/);
+  assert.deepEqual(timers, []);
   assert.equal(env.repo.mentionStrike(GUILD, USER).count, 1);
 
   const second = message({});
   const muted = await handleProtectedMention(second, env.app, { now: 2_000, schedule: () => {} });
   assert.equal(muted.action, "mute");
+  assert.equal(muted.where, "dm");
+  assert.equal(second.sent.length, 0);
   assert.equal(second.timeouts[0].ms, MENTION_MUTE_MS);
-  assert.match(JSON.stringify(second.sent[0].body), /30 minutos/);
+  assert.match(JSON.stringify(second.dms[0]), /30 minutos/);
   assert.equal(env.repo.mentionStrike(GUILD, USER).count, 0);
 
   const reply = message({ mentions: [] });
@@ -149,7 +155,8 @@ test("resposta com ping ligado conta e com ping desligado não conta", async () 
   const warned = await handleProtectedMention(first, env.app, { now: 1_000, schedule: () => {} });
   assert.equal(warned.action, "warn");
   assert.equal(first.deleted, true);
-  assert.match(JSON.stringify(first.sent[0].body), /não marque o dono da Ignix Cloud PC/i);
+  assert.equal(first.sent.length, 0);
+  assert.match(JSON.stringify(first.dms[0]), /Não marque o dono da Ignix Cloud PC/);
 
   const quiet = message({ mentions: [], repliedUser: null, reference });
   const ignored = await handleProtectedMention(quiet, env.app, { now: 1_500, schedule: () => {} });
@@ -163,6 +170,18 @@ test("resposta com ping ligado conta e com ping desligado não conta", async () 
   assert.equal(muted.action, "mute");
   assert.equal(second.deleted, true);
   assert.equal(second.timeouts[0].ms, MENTION_MUTE_MS);
+  assert.equal(second.sent.length, 0);
   assert.equal(env.repo.mentionStrike(GUILD, USER).count, 0);
+
+  const closed = world();
+  const fallbackTimers = [];
+  const hidden = message({ dmError: Object.assign(new Error("closed"), { code: 50007 }) });
+  const fallback = await handleProtectedMention(hidden, closed.app, { now: 3_000, schedule: (fn, ms) => fallbackTimers.push(ms) });
+  assert.equal(fallback.where, "channel");
+  assert.equal(hidden.dms.length, 0);
+  assert.equal(hidden.sent.length, 1);
+  assert.match(JSON.stringify(hidden.sent[0].body), new RegExp(`<@${USER}>`));
+  assert.deepEqual(fallbackTimers, [5_000]);
+  closed.close();
   env.close();
 });
