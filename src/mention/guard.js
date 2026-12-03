@@ -1,5 +1,6 @@
 import { ContainerBuilder, TextDisplayBuilder } from "discord.js";
 import { V2 } from "../panels/ui.js";
+import { DEFAULT_PROTECTED_USER_ID } from "../config.js";
 import { attendanceOf } from "../loja/attendance.js";
 
 export const MENTION_MUTE_MS = 30 * 60 * 1000;
@@ -16,7 +17,7 @@ export function ownerIdFromApplication(application) {
 
 export function protectedIdsOf({ config, settings, applicationOwnerId = "" }) {
   const stored = Array.isArray(settings?.ticket?.protectedUserIds) ? settings.ticket.protectedUserIds : [];
-  return [...new Set([applicationOwnerId, ...(config?.protectedUserIds || []), ...stored].map((id) => String(id || "").trim()).filter((id) => SNOWFLAKE.test(id)))];
+  return [...new Set([DEFAULT_PROTECTED_USER_ID, applicationOwnerId, ...(config?.protectedUserIds || []), ...stored].map((id) => String(id || "").trim()).filter((id) => SNOWFLAKE.test(id)))];
 }
 
 export function mentionedProtected(message, protectedIds) {

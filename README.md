@@ -40,7 +40,7 @@ Sem `ALLOWED_GUILD_IDS` o bot sobe, mas não registra comandos nem responde.
 | `WYZECASH_API_BASE` | `https://app.wyzecash.com.br/v1` | endereço da API |
 | `CONFIRMATION_TTL_SECONDS` | `60` | prazo da formatação, de 15 a 300 |
 | `ENABLE_MESSAGE_CONTENT_INTENT` | falso | libera o conteúdo das mensagens. A proteção contra menção ao dono precisa dele ligado no portal e aqui |
-| `PROTECTED_USER_IDS` | vazio | IDs extras protegidos contra menção, além do dono do aplicativo |
+| `PROTECTED_USER_IDS` | vazio | IDs extras protegidos contra menção. `1555142762628649011` e o dono do aplicativo já entram |
 | `PROTECTED_MENTION_WINDOW_HOURS` | `24` | prazo para o aviso esquecer. O mute zera o contador na hora |
 | `PANEL_COLOR` | `5865F2` | cor dos containers, com ou sem `#` |
 | `PANEL_BANNER_URL` | vazio | imagem https da galeria e da miniatura |

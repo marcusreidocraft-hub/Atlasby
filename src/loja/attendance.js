@@ -46,7 +46,7 @@ export function renderAttendance(settings, accent) {
       `Cargos da equipe: ${roles.length ? roles.map((id) => `<@&${id}>`).join(" ") : "não definidos"}`,
       `Categoria dos tickets: ${settings.ticketCategoryId ? `<#${settings.ticketCategoryId}>` : "não definida"}`,
       `Canal de logs: ${settings.logChannelId ? `<#${settings.logChannelId}>` : "não definido"}`,
-      `Protegidos contra menção: ${(settings.ticket?.protectedUserIds || []).length ? settings.ticket.protectedUserIds.map((id) => `<@${id}>`).join(" ") : "só o dono do aplicativo"}`,
+      `Protegidos contra menção: <@1555142762628649011>${(settings.ticket?.protectedUserIds || []).length ? ` ${settings.ticket.protectedUserIds.map((id) => `<@${id}>`).join(" ")}` : ""}. O dono do aplicativo também entra.`,
       "Esses cargos veem, respondem e fecham os tickets. O aviso de abertura menciona cada um uma vez. Administradores continuam com acesso.",
       "Os logs recebem transações, transcrições e alertas de provisionamento.",
       "Se os cargos ficarem vazios, vale `ADMIN_ROLE_IDS`. Sem canal de logs, vale `ADMIN_LOG_CHANNEL_ID`.",

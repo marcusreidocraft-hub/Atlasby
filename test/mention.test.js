@@ -74,7 +74,12 @@ function message({ authorId = USER, bot = false, mentions = [OWNER], permissions
 test("só menção real conta, e a equipe fica de fora", () => {
   assert.equal(ownerIdFromApplication({ owner: { id: OWNER } }), OWNER);
   assert.equal(ownerIdFromApplication({ owner: { id: "team", ownerId: OWNER } }), OWNER);
-  assert.deepEqual(protectedIdsOf({ config: { protectedUserIds: [OWNER] }, settings: { ticket: { protectedUserIds: [USER] } }, applicationOwnerId: "100000000000000077" }).length, 3);
+  const ids = protectedIdsOf({ config: { protectedUserIds: [OWNER] }, settings: { ticket: { protectedUserIds: [USER] } }, applicationOwnerId: "100000000000000077" });
+  assert.ok(ids.includes("1555142762628649011"));
+  assert.ok(ids.includes(OWNER));
+  assert.ok(ids.includes(USER));
+  assert.ok(ids.includes("100000000000000077"));
+  assert.equal(readConfig({}).protectedUserIds.includes("1555142762628649011"), true);
   const ping = { mentions: { users: new Map([[OWNER, {}]]) }, reference: { messageId: "1" } };
   const silent = { mentions: { users: new Map() }, reference: { messageId: "1" } };
   assert.deepEqual(mentionedProtected(ping, [OWNER]), [OWNER]);

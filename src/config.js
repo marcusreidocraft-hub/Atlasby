@@ -9,6 +9,7 @@ const DEFAULT_OLLAMA_URL = "http://localhost:11434";
 const DEFAULT_OLLAMA_MODEL = "qwen3:4b";
 
 const SNOWFLAKE = /^\d{17,20}$/;
+export const DEFAULT_PROTECTED_USER_ID = "1555142762628649011";
 const SNAPSHOT = /^\/subscriptions\/[0-9a-f-]{36}\/resourceGroups\/[^/]+\/providers\/Microsoft\.Compute\/snapshots\/[^/]+$/i;
 const LOCATION = /^[a-z][a-z0-9]{1,30}$/;
 const VM_SIZE = /^[A-Za-z][A-Za-z0-9_]{1,63}$/;
@@ -132,7 +133,7 @@ export function readConfig(env = {}) {
     publicUrl: parseUrl(env.PUBLIC_URL).replace(/\/$/, ""),
     confirmationTtlMs: parseTtl(env.CONFIRMATION_TTL_SECONDS) * 1000,
     messageContentIntent: parseBoolean(env.ENABLE_MESSAGE_CONTENT_INTENT, false),
-    protectedUserIds: snowflakes(env.PROTECTED_USER_IDS),
+    protectedUserIds: [...new Set([DEFAULT_PROTECTED_USER_ID, ...snowflakes(env.PROTECTED_USER_IDS)])],
     mentionWindowMs: parseWindowHours(env.PROTECTED_MENTION_WINDOW_HOURS) * 60 * 60 * 1000,
     panelColor: parsePanelColor(env.PANEL_COLOR),
     bannerUrl: parseUrl(env.PANEL_BANNER_URL),
