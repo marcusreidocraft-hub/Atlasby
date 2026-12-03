@@ -195,6 +195,16 @@ export async function routeCommand(interaction, app) {
       await present(interaction, app.admin.updateSettings(interaction.guildId, actor, { alertChannelId: channel.id }));
       return;
     }
+    if (sub === "canal-monitoramento") {
+      const channel = interaction.options.getChannel("canal");
+      await present(interaction, app.admin.updateSettings(interaction.guildId, actor, { monitorChannelId: channel.id }));
+      return;
+    }
+    if (sub === "monitoramento") {
+      const enabled = interaction.options.getString("estado") === "ligar";
+      await present(interaction, app.admin.updateSettings(interaction.guildId, actor, { monitorEnabled: enabled }));
+      return;
+    }
     if (sub === "horario") {
       await present(interaction, app.admin.updateSettings(interaction.guildId, actor, { ticket: { hours: interaction.options.getString("texto").trim() } }));
       return;

@@ -71,6 +71,12 @@ O aviso no Discord sai no canal de alertas. Um administrador define com `/config
 
 O agente manda esses dados no mesmo aviso: uso de CPU, RAM total e em uso, disco, GPU, sistema, hostname, tempo ligado, caminho do processo e a categoria.
 
+## Monitoramento
+
+A cada 2 minutos o bot pede `GET /stats` e `GET /screenshot` de cada VM ligada. O intervalo muda com `MONITOR_INTERVAL_SECONDS`. O canal é outro, se quiser: `/configurar canal-monitoramento`, ou `MONITOR_CHANNEL_ID`. `/configurar monitoramento` liga e desliga.
+
+Cada VM tem uma mensagem só. O ciclo seguinte edita essa mensagem, em vez de publicar outra. A fila espera um pouco entre uma VM e a seguinte. VM desligada, ou agente sem resposta, aparece como offline. A mensagem é roxa, da IGNIX CLOUD, com o print, o cliente, o plano, o nome, o IP, CPU, RAM, disco, tempo ligado e a hora.
+
 Desconectar o RDP sem sair da conta não desliga o bloqueio. Ele sobe com o Windows, como SYSTEM.
 
 ## Porta no NSG

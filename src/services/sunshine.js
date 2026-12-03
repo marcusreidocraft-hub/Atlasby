@@ -57,6 +57,29 @@ export function createSunshineAgent({ secret = "", port = 7474, timeoutMs = 12_0
     health(ip) {
       return call(ip, "/health", { method: "GET", timeout: healthTimeoutMs });
     },
+    async stats(ip) {
+      const target = publicIpv4(ip);
+      if (!secret) return { ok: false, error: "unconfigured" };
+      if (!target) return { ok: false, error: "noip" };
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), healthTimeoutMs);
+      try {
+        const response = await fetchImpl(`http://${target}:${port}/stats`, {
+          method: "GET",
+          headers: { authorization: `Bearer ${secret}` },
+          signal: controller.signal,
+          redirect: "error",
+        });
+        const payload = await response.json().catch(() => null);
+        if (!response.ok || payload?.ok !== true) return { ok: false, error: "offline" };
+        return { ok: true, machine: payload.machine || {} };
+      } catch (error) {
+        if (error?.name === "AbortError" || error?.name === "TimeoutError") return { ok: false, error: "timeout" };
+        return { ok: false, error: "offline" };
+      } finally {
+        clearTimeout(timer);
+      }
+    },
     async screenshot(ip) {
       const target = publicIpv4(ip);
       if (!secret) return { ok: false, error: "unconfigured" };

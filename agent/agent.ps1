@@ -297,6 +297,29 @@ function Start-AgentListener {
         Send-Json $response 200 @{ ok = $true; result = "online" }
         continue
       }
+      if ($request.HttpMethod -eq "GET" -and $path -eq "/stats") {
+        $facts = @{ cpu = ""; cpuPercent = $null; ramTotalMb = $null; ramUsedMb = $null; diskTotalGb = $null; diskFreeGb = $null; gpu = ""; os = ""; hostname = $env:COMPUTERNAME; uptimeSeconds = $null }
+        try {
+          $os = Get-CimInstance Win32_OperatingSystem
+          $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+          $computer = Get-CimInstance Win32_ComputerSystem
+          $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
+          $gpu = Get-CimInstance Win32_VideoController | Select-Object -First 1
+          $total = [int64]$computer.TotalPhysicalMemory
+          $free = [int64]$os.FreePhysicalMemory * 1KB
+          $facts.cpu = [string]$cpu.Name
+          $facts.cpuPercent = [int]$cpu.LoadPercentage
+          $facts.ramTotalMb = [int]($total / 1MB)
+          $facts.ramUsedMb = [int](($total - $free) / 1MB)
+          $facts.diskTotalGb = [int]($disk.Size / 1GB)
+          $facts.diskFreeGb = [int]($disk.FreeSpace / 1GB)
+          $facts.gpu = [string]$gpu.Name
+          $facts.os = [string]$os.Caption
+          $facts.uptimeSeconds = [int]((Get-Date) - $os.LastBootUpTime).TotalSeconds
+        } catch {}
+        Send-Json $response 200 @{ ok = $true; machine = $facts }
+        continue
+      }
       if ($request.HttpMethod -eq "GET" -and $path -eq "/screenshot") {
         $picture = Request-Screenshot
         if (-not $picture -or $picture.Length -lt 32) { Send-Json $response 503 @{ ok = $false; error = "sem tela" } }

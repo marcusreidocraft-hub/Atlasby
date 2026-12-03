@@ -449,6 +449,8 @@ export function createAdmin({ config, repo, audit, sealer, emojis, now, infra, s
         supportUrl: patch.supportUrl === undefined ? current.supportUrl : patch.supportUrl,
         logChannelId: patch.logChannelId === undefined ? current.logChannelId : patch.logChannelId,
         alertChannelId: patch.alertChannelId === undefined ? current.alertChannelId : patch.alertChannelId,
+        monitorChannelId: patch.monitorChannelId === undefined ? current.monitorChannelId : patch.monitorChannelId,
+        monitorEnabled: patch.monitorEnabled === undefined ? current.monitorEnabled : Boolean(patch.monitorEnabled),
         supportRoleId: patch.supportRoleId === undefined ? current.supportRoleId : patch.supportRoleId,
         ticketCategoryId: patch.ticketCategoryId === undefined ? current.ticketCategoryId : patch.ticketCategoryId,
         emoji: { ...current.emoji, ...(patch.emoji ?? {}) },

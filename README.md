@@ -35,6 +35,8 @@ Sem `ALLOWED_GUILD_IDS` o bot sobe, mas não registra comandos nem responde.
 | `AGENT_PORT` | `7474` | porta do agente dentro da VM |
 | `BLOCK_ACTION` | `shutdown` | `shutdown` desliga a VM no uso proibido. `warn` só avisa |
 | `ALERT_CHANNEL_ID` | vazio | canal dos alertas. Vazio usa `/configurar canal-alertas` |
+| `MONITOR_CHANNEL_ID` | vazio | canal do monitoramento. Vazio usa `/configurar canal-monitoramento` |
+| `MONITOR_INTERVAL_SECONDS` | `120` | intervalo do print periódico, de 30 a 3600 |
 | `SUNSHINE_USER` | vazio | usuário do Sunshine no userData da VM nova. Não entra na imagem |
 | `SUNSHINE_PASSWORD` | vazio | senha do Sunshine no userData da VM nova. Não entra na imagem |
 | `SERVER_PORT` | vazio | porta do webhook. Vazio desliga o servidor HTTP |

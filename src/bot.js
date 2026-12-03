@@ -180,6 +180,19 @@ export async function startBot({ config, repo, client = new Client({ intents: [G
     await app.emojis.refresh(ready);
     await app.invites.warm(ready);
     await app.invites.sweep(ready);
+    const monitorTimer = setInterval(() => {
+      app.monitor.cycle({
+        async edit(channelId, messageId, payload) {
+          const channel = await ready.channels.fetch(channelId);
+          await channel.messages.edit(messageId, payload);
+        },
+        async send(channelId, payload) {
+          const channel = await ready.channels.fetch(channelId);
+          return channel.send(payload);
+        },
+      }).catch((error) => console.warn(`Monitoramento: ${error?.code || "erro"}`));
+    }, config.monitorIntervalMs);
+    monitorTimer.unref?.();
   });
   await client.login(config.token);
   await repairVmLinks(repo, infra, Date.now()).catch((error) => console.warn(`Vínculo de VM: ${error?.code || "erro"}`));
