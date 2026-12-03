@@ -6,7 +6,7 @@ import { routeAnnounceCommand } from "../../announce/router.js";
 import { routeInviteCommand } from "../../invites/router.js";
 import { routeMachineCommand } from "../../maquina/router.js";
 import { routeSubscriptionCommand, routeSubscriptionComponent } from "../../assinatura/router.js";
-import { notice, V2 } from "../../panels/ui.js";
+import { CLIENT_ACCENT, notice, V2 } from "../../panels/ui.js";
 import { parseDate } from "../../services/plans.js";
 import { ack, actorFrom, present } from "../../components/reply.js";
 import { adminCommands } from "./commands.js";
@@ -104,7 +104,7 @@ export async function routeCommand(interaction, app) {
   }
   if (name === "painel-publicar") {
     const payload = renderPublicPanel({
-      accent: app.config.panelColor,
+      accent: CLIENT_ACCENT,
       emojis: app.admin.pack(interaction.guildId),
       supportUrl: app.admin.supportUrl(interaction.guildId),
       bannerUrl: app.config.bannerUrl,

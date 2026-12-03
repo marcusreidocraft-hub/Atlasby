@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { formatModal, renderFormatConfirm } from "../panels/admin.js";
-import { cardFacts, renderControl, renderMissing, renderPasswordConfirm, renderPasswordModal, renderPasswordStatus, renderPinModal, renderPinResult, renderPlan, renderSecret, renderUnpairConfirm } from "../panels/control.js";
+import { cardFacts, renderControl, renderMissing, renderPasswordConfirm, renderPasswordModal, renderPasswordStatus, renderPinBoard, renderPinModal, renderPinResult, renderPlan, renderSecret, renderUnpairConfirm } from "../panels/control.js";
 import { publicIpv4 } from "./sunshine.js";
-import { notice } from "../panels/ui.js";
+import { CLIENT_ACCENT, notice } from "../panels/ui.js";
+import { PIN_MAX_ATTEMPTS, PIN_TTL_MS, hashPin, pinRemaining } from "../pin/session.js";
 import { logInteractionError } from "../components/reply.js";
 import { phraseMatches } from "./fields.js";
 import { MISSING_VM, providerError, providerNotice } from "./provider.js";
@@ -10,14 +11,14 @@ import { resolveGalleryImage } from "../loja/image.js";
 import { renderVmCardPng } from "./vm-card.js";
 import { canResetPassword, validatePassword } from "./password.js";
 
-async function viewOf(client, context, noticeText, agentLabel = "") {
+async function viewOf(client, context, noticeText, agentLabel = "", options = {}) {
   let image = null;
   try {
     image = await renderVmCardPng(cardFacts(client, context.now));
   } catch (error) {
     logInteractionError(error);
   }
-  return renderControl(client, { ...context, notice: noticeText, image, agentLabel });
+  return renderControl(client, { ...context, notice: noticeText, image, agentLabel, ...options });
 }
 
 function applyMachine(client, machine) {
@@ -33,12 +34,26 @@ function applyMachine(client, machine) {
 
 const PASSWORD_COOLDOWN_MS = 5 * 60 * 1000;
 
+function planPower(client, action) {
+  const on = client.powerStatus === "ligada";
+  const off = client.powerStatus === "desligada";
+  if (action === "restart") {
+    if (!on) return { skip: "Ligue a máquina antes de reiniciar." };
+    return { kind: "restart", pending: "Reiniciando..." };
+  }
+  const kind = action === "on" || (action === "toggle" && !on) ? "start" : "stop";
+  if (kind === "start" && on) return { skip: "A VM já está ligada." };
+  if (kind === "stop" && off) return { skip: "A VM já está desligada." };
+  return { kind, pending: kind === "start" ? "Ligando..." : "Desligando...", desired: kind === "start" ? "ligada" : "desligada" };
+}
+
 export function createClients({ config, repo, infra, audit, sealer, emojis, now, sunshine = null }) {
   const pendingPasswords = new Map();
   const passwordCooldown = new Map();
+  const powerLocks = new Map();
   function theme(guildId) {
     return {
-      accent: config.panelColor,
+      accent: CLIENT_ACCENT,
       emojis: emojis.pack(guildId),
       bannerUrl: config.bannerUrl,
       now: now(),
@@ -62,7 +77,41 @@ export function createClients({ config, repo, infra, audit, sealer, emojis, now,
   }
 
   function stoppedNotice() {
-    return renderPinResult(config.panelColor, "A VM está desligada. Ligue a máquina primeiro.");
+    return renderPinBoard({ status: "VM desligada", detail: "A VM está desligada. Ligue a máquina primeiro." });
+  }
+
+  function pinBoard(session, status, detail, actions = false) {
+    return renderPinBoard({
+      status,
+      detail,
+      remaining: session ? pinRemaining(session.attempts) : null,
+      expiresAt: session?.expiresAt || 0,
+      sessionId: actions && session ? session.id : "",
+      emoji: emojis.pack(session?.guildId || "").moonlight,
+    });
+  }
+
+  function openPinSession(client, guildId, userId) {
+    const current = repo.openPinSession(guildId, userId);
+    if (current && current.clientId === client.id) {
+      if (current.expiresAt <= now()) repo.finishPinSession(current.id, "expired");
+      else if (current.attempts >= PIN_MAX_ATTEMPTS) {
+        repo.finishPinSession(current.id, "failed");
+        return { locked: current };
+      } else return { session: current };
+    }
+    const recent = repo.latestPinSession(guildId, userId);
+    if (recent && recent.clientId === client.id && recent.expiresAt > now() && recent.status === "failed") return { locked: recent };
+    const session = {
+      id: randomUUID(),
+      guildId,
+      userId,
+      clientId: client.id,
+      expiresAt: now() + PIN_TTL_MS,
+      createdAt: now(),
+    };
+    repo.insertPinSession(session);
+    return { session: { ...session, pinHash: null, attempts: 0, status: "open" } };
   }
 
   function agentMessage(result, success) {
@@ -114,25 +163,45 @@ export function createClients({ config, repo, infra, audit, sealer, emojis, now,
     },
     plan(guildId, userId) {
       const client = repo.getByOwner(guildId, userId);
-      if (!client) return renderMissing(config.panelColor);
-      return renderPlan(client, { accent: config.panelColor, now: now(), emojis: emojis.pack(guildId) });
+      if (!client) return renderMissing(CLIENT_ACCENT);
+      return renderPlan(client, { accent: CLIENT_ACCENT, now: now(), emojis: emojis.pack(guildId) });
     },
     async refresh(guildId, userId) {
       return this.open(guildId, userId);
     },
     async togglePower(guildId, userId) {
+      return this.changePower(guildId, userId, "toggle");
+    },
+    async changePower(guildId, userId, action, hooks = {}) {
       const client = repo.getByOwner(guildId, userId);
       const themeNow = theme(guildId);
       if (!client) return renderMissing(themeNow.accent);
-      const desired = client.powerStatus === "ligada" ? "desligada" : "ligada";
+      const plan = planPower(client, action);
+      const key = String(client.infraId || client.id);
+      if (!plan.skip && powerLocks.has(key)) {
+        return renderControl(client, { ...themeNow, notice: "Já existe uma ação de energia nesta máquina. Espere ela terminar.", powerBusy: "Aguarde..." });
+      }
+      if (plan.skip) return viewOf(client, themeNow, plan.skip);
+      powerLocks.set(key, plan.kind);
       try {
-        const result = await infra.setPower(client.infraId, desired);
-        const fresh = result.mode === "azure" ? await remember(client, result) : (repo.touchQuery(client.id, now()), repo.getById(guildId, client.id));
-        await tracked(client, userId, result.mode === "azure" ? "energia" : "energia_manual", `${providerNotice(result, "power")} Máquina ${client.machineName}.`);
-        return viewOf(fresh, themeNow, providerNotice(result, "power"));
-      } catch (error) {
-        logInteractionError(error);
-        return viewOf(repo.getById(guildId, client.id), themeNow, providerError(error));
+        if (hooks.onPending) {
+          await hooks.onPending(renderControl(client, { ...themeNow, notice: plan.pending, powerBusy: plan.pending }));
+        }
+        try {
+          const result = plan.kind === "restart"
+            ? await (typeof infra.restart === "function" ? infra.restart(client.infraId) : { mode: "manual", reason: "unconfigured", status: null })
+            : await infra.setPower(client.infraId, plan.desired);
+          const fresh = result.mode === "azure" ? await remember(client, result) : (repo.touchQuery(client.id, now()), repo.getById(guildId, client.id));
+          const note = plan.kind === "restart" && result.mode === "azure" ? "A VM foi reiniciada." : providerNotice(result, "power");
+          const actionName = result.mode === "azure" ? (plan.kind === "restart" ? "energia_reinicio" : "energia") : "energia_manual";
+          await tracked(client, userId, actionName, `${note} Máquina ${client.machineName}.`);
+          return viewOf(fresh, themeNow, note, await agentLabelOf(fresh));
+        } catch (error) {
+          logInteractionError(error);
+          return viewOf(repo.getById(guildId, client.id), themeNow, providerError(error));
+        }
+      } finally {
+        powerLocks.delete(key);
       }
     },
     async reveal(guildId, userId, kind) {
@@ -161,24 +230,84 @@ export function createClients({ config, repo, infra, audit, sealer, emojis, now,
     },
     pinStart(guildId, userId) {
       const client = repo.getByOwner(guildId, userId);
-      if (!client) return { payload: renderMissing(config.panelColor) };
+      if (!client) return { payload: renderMissing(CLIENT_ACCENT) };
       if (!sunshine?.configured) return { payload: secretNotice() };
       if (client.powerStatus === "desligada") return { payload: stoppedNotice() };
-      if (!publicIpv4(client.publicIp)) return { payload: renderPinResult(config.panelColor, "Esta máquina não tem IP público. Nada foi enviado.") };
-      return { modal: renderPinModal() };
+      if (!publicIpv4(client.publicIp)) return { payload: renderPinBoard({ status: "Sem IP", detail: "Esta máquina não tem IP público. Nada foi enviado." }) };
+      const opened = openPinSession(client, guildId, userId);
+      if (opened.locked) {
+        return { payload: pinBoard(opened.locked, "Bloqueado", "As tentativas acabaram. Espere o prazo terminar e abra Liberar PIN de novo.") };
+      }
+      return {
+        sessionId: opened.session.id,
+        payload: pinBoard(opened.session, "Aguardando o PIN", "No Moonlight, leia os 4 dígitos e informe aqui. O PIN não fica gravado em texto.", true),
+      };
     },
-    async submitPin(guildId, userId, pin) {
+    pinModal(guildId, userId, sessionId) {
+      const session = repo.getPinSession(sessionId);
+      if (!session || session.guildId !== guildId || session.userId !== userId) {
+        return { payload: pinBoard(null, "Recusado", "Este pedido não é seu.") };
+      }
+      if (session.status !== "open" || session.expiresAt <= now() || session.attempts >= PIN_MAX_ATTEMPTS) {
+        return { payload: pinBoard(session, "Encerrado", "Este pedido expirou ou as tentativas acabaram.") };
+      }
+      return { modal: renderPinModal(sessionId) };
+    },
+    cancelPin(guildId, userId, sessionId) {
+      const session = repo.getPinSession(sessionId);
+      if (!session || session.guildId !== guildId || session.userId !== userId) {
+        return pinBoard(null, "Recusado", "Este pedido não é seu.");
+      }
+      repo.finishPinSession(sessionId, "cancelled");
+      return pinBoard(session, "Cancelado", "Nada foi enviado ao Moonlight.");
+    },
+    async submitPin(guildId, userId, pin, sessionId) {
       const client = repo.getByOwner(guildId, userId);
-      if (!client) return renderMissing(config.panelColor);
+      if (!client) return renderMissing(CLIENT_ACCENT);
       if (!sunshine?.configured) return secretNotice();
-      if (!/^\d{4}$/.test(String(pin ?? ""))) return renderPinResult(config.panelColor, "O PIN mostrado pelo Moonlight tem 4 dígitos.");
+      const session = repo.getPinSession(sessionId);
+      if (!session || session.guildId !== guildId || session.clientId !== client.id) {
+        return pinBoard(null, "Encerrado", "Este pedido de PIN não está mais ativo.");
+      }
+      if (session.userId !== userId) return pinBoard(null, "Recusado", "Este pedido não é seu.");
+      if (session.status !== "open") return pinBoard(session, "Encerrado", "Este pedido já foi usado.");
+      if (session.expiresAt <= now()) {
+        repo.finishPinSession(session.id, "expired");
+        return pinBoard(session, "Expirado", "Este pedido expirou. Abra Liberar PIN de novo.");
+      }
+      if (session.attempts >= PIN_MAX_ATTEMPTS) {
+        repo.finishPinSession(session.id, "failed");
+        return pinBoard(session, "Bloqueado", "As tentativas acabaram. Espere o prazo terminar e abra Liberar PIN de novo.");
+      }
+      const digits = String(pin ?? "");
+      if (!/^\d{4}$/.test(digits)) {
+        const accepted = repo.bumpPinAttempt(session.id, null, now(), PIN_MAX_ATTEMPTS);
+        const next = repo.getPinSession(session.id);
+        if (!accepted || next.attempts >= PIN_MAX_ATTEMPTS) {
+          repo.finishPinSession(session.id, "failed");
+          return pinBoard(next, "Bloqueado", "O PIN mostrado pelo Moonlight tem 4 dígitos. As tentativas acabaram.");
+        }
+        return pinBoard(next, "PIN inválido", "O PIN mostrado pelo Moonlight tem 4 dígitos.", true);
+      }
       if (client.powerStatus === "desligada") return stoppedNotice();
       const ip = publicIpv4(client.publicIp);
-      if (!ip) return renderPinResult(config.panelColor, "Esta máquina não tem IP público. Nada foi enviado.");
-      const result = await sunshine.releasePin(ip, String(pin));
+      if (!ip) return pinBoard(session, "Sem IP", "Esta máquina não tem IP público. Nada foi enviado.", true);
+      const accepted = repo.bumpPinAttempt(session.id, hashPin(digits), now(), PIN_MAX_ATTEMPTS);
+      const next = repo.getPinSession(session.id);
+      if (!accepted) return pinBoard(next, "Bloqueado", "As tentativas acabaram. Espere o prazo terminar e abra Liberar PIN de novo.");
+      const result = await sunshine.releasePin(ip, digits);
       const message = agentMessage(result, "Moonlight autorizado com acesso completo.");
-      await tracked(client, userId, result.ok ? "moonlight_ok" : "moonlight_falha", message, [String(pin)]);
-      return renderPinResult(config.panelColor, message);
+      await tracked(client, userId, result.ok ? "moonlight_ok" : "moonlight_falha", message, [digits]);
+      if (result.ok) {
+        repo.finishPinSession(session.id, "ok");
+        repo.savePinHash(client.id, next.pinHash, now());
+        return pinBoard(next, "Liberado", "Moonlight autorizado com acesso completo. O PIN ficou guardado só como hash.");
+      }
+      if (next.attempts >= PIN_MAX_ATTEMPTS) {
+        repo.finishPinSession(session.id, "failed");
+        return pinBoard(next, "Bloqueado", `${message} As tentativas acabaram.`);
+      }
+      return pinBoard(next, "Falhou", message, true);
     },
     async askUnpair(guildId, userId) {
       const client = repo.getByOwner(guildId, userId);

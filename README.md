@@ -132,7 +132,7 @@ Um administrador usa `/criar-maquina`. O assistente pede o membro, o tamanho T4,
 
 ## O que o cliente vê
 
-**Controlar VM** abre um cartão privado em imagem: Ignix, Seu poder em nuvem, status, GPU e vCPU, IP, tempo do plano, plano e última consulta. Se a imagem não puder ser gerada, o mesmo conteúdo aparece em texto. Os botões são Ligar ou Desligar, Liberar PIN, Acesso RDP, Formatar VM, Atualizar e Desparear dispositivos. Em Segurança, Alterar senha pede a nova senha duas vezes, confirma sem mostrá-la e aplica na VM ligada pela extensão VMAccessAgent. A senha não entra no log nem no banco. Liberar PIN pede os 4 dígitos do Moonlight e envia ao agente da VM.
+**Controlar VM** abre um cartão privado em imagem: Ignix, Seu poder em nuvem, status, GPU e vCPU, IP, tempo do plano, plano e última consulta. Se a imagem não puder ser gerada, o mesmo conteúdo aparece em texto. Os botões de energia são Ligar, Reiniciar e Desligar. Enquanto a Azure trabalha, os três ficam cinza e a mensagem mostra Ligando, Reiniciando ou Desligando. Uma segunda ação na mesma máquina é recusada até a primeira terminar. Os outros botões são Liberar PIN, Acesso RDP, Formatar VM, Atualizar e Desparear dispositivos. Em Segurança, Alterar senha pede a nova senha duas vezes, confirma sem mostrá-la e aplica na VM ligada pela extensão VMAccessAgent. A senha não entra no log nem no banco. Liberar PIN abre um painel da IGNIX CLOUD, com prazo de 3 minutos e 3 tentativas. O PIN segue para o agente da VM e fica guardado só como hash. O destaque do painel do cliente é roxo.
 
 **Consultar plano** mostra plano, início, vencimento, tempo restante e status.
 
@@ -159,7 +159,7 @@ O padrão só entra no botão se o bot enxergar o emoji no cache (`guild.emojis.
 | `engrenagem` | `<:dgear:1568512697002098728>` | Atualizar | ⚙️ |
 | `power` | `<:disactiv:1568512700739362897>` | Ligar e Desligar | ⏻ |
 | `ligada` | `<:reduto_on:1570365824810877048>` | status Ligada | 🟢 |
-| `desligar` | `<:desligar:1570370496673873952>` | botão Desligar VM | ⏹️ |
+| `desligar` | `<:desligar:1570370496673873952>` | botão Desligar | ⏹️ |
 
 Quando um título, status ou campo combina com outro emoji do mesmo servidor, ele também entra, se o bot o enxergar: monitor, windows, world, externallink, mail, pencil, tools, star, cash, bell, megaphone, 8011admin, 47106member, 1906add, 53136verified, 12560blackarrow, 7957link, 44216vip e gavel. Fora do cache, esse detalhe fica sem emoji. Publique o painel de novo se trocar um emoji da mensagem do canal.
 

@@ -7,6 +7,7 @@ import { attachAnnouncements } from "../announce/db.js";
 import { attachInvites } from "../invites/db.js";
 import { attachResellers } from "../reseller/db.js";
 import { attachMentions } from "../mention/db.js";
+import { attachPins } from "../pin/db.js";
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS clients (
@@ -22,6 +23,7 @@ const SCHEMA = `
     rdp_user TEXT,
     rdp_password_cipher TEXT,
     pin_cipher TEXT,
+    pin_hash TEXT,
     plan_type TEXT NOT NULL,
     started_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL,
@@ -93,6 +95,7 @@ function mapClient(row) {
     rdpUser: row.rdp_user,
     rdpPasswordCipher: row.rdp_password_cipher,
     pinCipher: row.pin_cipher,
+    pinHash: row.pin_hash ?? null,
     planType: row.plan_type,
     startedAt: row.started_at,
     expiresAt: row.expires_at,
@@ -115,6 +118,8 @@ export function openDatabase(dataDir) {
     const columns = db.prepare("PRAGMA table_info(guild_settings)").all();
     if (!columns.some((item) => item.name === column)) db.exec(`ALTER TABLE guild_settings ADD COLUMN ${column} ${definition}`);
   }
+  const clientColumns = db.prepare("PRAGMA table_info(clients)").all();
+  if (!clientColumns.some((item) => item.name === "pin_hash")) db.exec("ALTER TABLE clients ADD COLUMN pin_hash TEXT");
 
   const statements = {
     byOwner: db.prepare("SELECT * FROM clients WHERE guild_id = ? AND user_id = ?"),
@@ -136,6 +141,7 @@ export function openDatabase(dataDir) {
       updated_at = ?
       WHERE guild_id = ? AND id = ?`),
     power: db.prepare("UPDATE clients SET power_status = ?, last_query_at = ?, updated_at = ? WHERE id = ?"),
+    pinHash: db.prepare("UPDATE clients SET pin_hash = ?, updated_at = ? WHERE id = ?"),
     touch: db.prepare("UPDATE clients SET last_query_at = ?, updated_at = ? WHERE id = ?"),
     remove: db.prepare("DELETE FROM clients WHERE guild_id = ? AND user_id = ?"),
     search: db.prepare(`SELECT * FROM clients WHERE guild_id = ? AND (
@@ -176,6 +182,7 @@ export function openDatabase(dataDir) {
   const invites = attachInvites(db);
   const resellers = attachResellers(db);
   const mentions = attachMentions(db);
+  const pins = attachPins(db);
   return {
     ...store,
     ...tickets,
@@ -183,6 +190,7 @@ export function openDatabase(dataDir) {
     ...invites,
     ...resellers,
     ...mentions,
+    ...pins,
     file,
     close() {
       db.close();
@@ -232,6 +240,9 @@ export function openDatabase(dataDir) {
     },
     updatePower(id, status, now) {
       statements.power.run(status, now, now, id);
+    },
+    savePinHash(id, pinHash, now) {
+      statements.pinHash.run(pinHash, now, id);
     },
     touchQuery(id, now) {
       statements.touch.run(now, now, id);

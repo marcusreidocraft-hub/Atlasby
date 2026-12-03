@@ -12,7 +12,7 @@ import { renderControl } from "../src/panels/control.js";
 import { renderPublicPanel } from "../src/panels/public.js";
 import { createSealer } from "../src/services/crypto.js";
 import { ButtonStyle } from "discord.js";
-import { press } from "../src/panels/ui.js";
+import { CLIENT_ACCENT, press } from "../src/panels/ui.js";
 import { buttonEmoji, createEmojiBook, DEFAULTS, UNICODE } from "../src/services/emojis.js";
 import { MISSING_VM, providerError } from "../src/services/provider.js";
 import { isAdmin } from "../src/services/admin.js";
@@ -487,7 +487,9 @@ test("painéis usam Components V2 e o texto do painel", () => {
   assert.match(card, /Ligada/);
   assert.match(card, /Mensal · Ativo/);
   assert.match(card, /Instância Spot: se desligar inesperadamente/);
-  assert.match(card, /Desligar VM/);
+  assert.match(card, /Ligar/);
+  assert.match(card, /Reiniciar/);
+  assert.match(card, /Desligar/);
   assert.match(card, /Segurança/);
   assert.match(card, /atlas:vm:password/);
   assert.match(card, /Alterar senha/);
@@ -501,8 +503,9 @@ test("painéis usam Components V2 e o texto do painel", () => {
     publicIp: "203.0.113.10", planType: "mensal", expiresAt: Date.parse("2026-11-05T03:00:00.000Z"),
     lastQueryAt: Date.parse("2026-10-06T03:00:00.000Z"), powerStatus: "ligada",
   }, { accent: 0x5865f2, emojis: { ...UNICODE, desligar: "<:desligar:1570370496673873952>", ligada: "<:reduto_on:1570365824810877048>" }, now: Date.parse("2026-10-06T03:00:00.000Z") });
-  const shutdownButton = shutdown.components[0].toJSON().components.flatMap((row) => row.components ?? []).find((item) => item.custom_id === "atlas:vm:power");
-  assert.equal(shutdownButton.label, "Desligar VM");
+  const shutdownButton = shutdown.components[0].toJSON().components.flatMap((row) => row.components ?? []).find((item) => item.custom_id === "atlas:vm:power:off");
+  assert.equal(shutdownButton.label, "Desligar");
+  assert.equal(shutdownButton.disabled, undefined);
   assert.equal(shutdownButton.emoji.id, "1570370496673873952");
   assert.match(textOf(shutdown), /reduto_on:1570365824810877048/);
   const off = renderControl({
@@ -524,6 +527,7 @@ test("cliente só vê a própria máquina e a senha não entra no banco nem no l
   const env = harness();
   await register(env);
   const owner = await env.app.clients.open(GUILD, CLIENT);
+  assert.equal(owner.components[0].toJSON().accent_color, CLIENT_ACCENT);
   const ownerText = textOf(owner);
   assert.ok(ownerText.includes("203.0.113.10") || owner.files?.length === 1);
   const stranger = await env.app.clients.open(GUILD, OTHER);

@@ -1,7 +1,7 @@
 import { ActionRowBuilder, AttachmentBuilder, ButtonStyle, LabelBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } from "discord.js";
 import { PLAN_LABEL, formatStamp, planStatus, powerLabel, remainingLabel } from "../services/plans.js";
 import { headlineOf } from "../services/vm-size.js";
-import { attachmentGallery, container, heading, mark, press, text } from "./ui.js";
+import { CLIENT_ACCENT, attachmentGallery, container, heading, mark, press, separator, text } from "./ui.js";
 
 const CARD_FILE = "vm-card.png";
 
@@ -41,16 +41,27 @@ export function renderMissing(accent) {
   });
 }
 
-export function renderControl(client, { accent, emojis, now, notice, image, agentLabel = "" }) {
+function energyButton(id, label, style, emoji, disabled) {
+  return press(id, label, disabled ? ButtonStyle.Secondary : style, disabled ? undefined : emoji, { disabled });
+}
+
+export function renderControl(client, { accent = CLIENT_ACCENT, emojis, now, notice, image, agentLabel = "", powerBusy = "" }) {
   const on = client.powerStatus === "ligada";
+  const busy = Boolean(powerBusy);
   const payload = container(accent, (root) => {
-    if (notice) root.addTextDisplayComponents(text(notice));
+    if (powerBusy) root.addTextDisplayComponents(text(`**Energia** · ${powerBusy}`));
+    if (notice && notice !== powerBusy) root.addTextDisplayComponents(text(notice));
     root.addTextDisplayComponents(text(mark(emojis, "verified", `${client.clientName} autorizado com acesso completo.`)));
     if (image) root.addMediaGalleryComponents(attachmentGallery(CARD_FILE));
     else root.addTextDisplayComponents(text(fallbackLines(client, now, emojis)));
     if (agentLabel) root.addTextDisplayComponents(text(agentLabel));
+    root.addSeparatorComponents(separator());
     root.addActionRowComponents(new ActionRowBuilder().addComponents(
-      press("atlas:vm:power", on ? "Desligar VM" : "Ligar VM", on ? ButtonStyle.Primary : ButtonStyle.Success, on ? emojis.desligar : emojis.power),
+      energyButton("atlas:vm:power:on", "Ligar", ButtonStyle.Success, emojis.power, busy || on),
+      energyButton("atlas:vm:power:restart", "Reiniciar", ButtonStyle.Primary, emojis.engrenagem, busy || !on),
+      energyButton("atlas:vm:power:off", "Desligar", ButtonStyle.Danger, emojis.desligar, busy || !on),
+    ));
+    root.addActionRowComponents(new ActionRowBuilder().addComponents(
       press("atlas:vm:pin", "Liberar PIN", ButtonStyle.Secondary, emojis.moonlight),
       press("atlas:vm:rdp", "Acesso RDP", ButtonStyle.Secondary, emojis.rdp),
       press("atlas:vm:format", "Formatar VM", ButtonStyle.Danger, emojis.alerta),
@@ -100,18 +111,34 @@ export function renderPasswordStatus(message) {
   });
 }
 
-export function renderPinModal() {
+export function renderPinModal(sessionId) {
   const field = new TextInputBuilder().setCustomId("pin").setStyle(TextInputStyle.Short).setRequired(true).setMinLength(4).setMaxLength(4).setPlaceholder("4 dígitos");
   return new ModalBuilder()
-    .setCustomId("atlas:modal:moonlight")
+    .setCustomId(`atlas:modal:pin:${sessionId}`)
     .setTitle("Liberar PIN")
     .addLabelComponents(new LabelBuilder().setLabel("PIN do Moonlight").setDescription("Os 4 dígitos mostrados na tela do Moonlight.").setTextInputComponent(field));
 }
 
-export function renderPinResult(accent, message) {
+export function renderPinBoard({ accent = CLIENT_ACCENT, status, detail, remaining = null, expiresAt = 0, sessionId = "", emoji }) {
   return container(accent, (root) => {
-    root.addTextDisplayComponents(text(`## Liberar PIN\n${message}`));
+    root.addTextDisplayComponents(text("## Liberar PIN\n**IGNIX CLOUD**"));
+    root.addSeparatorComponents(separator());
+    const lines = [`Status: **${status}**`, detail];
+    if (remaining != null) lines.push(`Tentativas restantes: **${remaining}**`);
+    if (expiresAt) lines.push(`Expira <t:${Math.floor(expiresAt / 1000)}:R>.`);
+    root.addTextDisplayComponents(text(lines.filter(Boolean).join("\n")));
+    if (sessionId) {
+      root.addSeparatorComponents(separator());
+      root.addActionRowComponents(new ActionRowBuilder().addComponents(
+        press(`atlas:vm:pin:enter:${sessionId}`, "Informar PIN", ButtonStyle.Primary, emoji),
+        press(`atlas:vm:pin:cancel:${sessionId}`, "Cancelar", ButtonStyle.Secondary),
+      ));
+    }
   });
+}
+
+export function renderPinResult(accent, message) {
+  return renderPinBoard({ accent, status: "Aviso", detail: message });
 }
 
 export function renderUnpairConfirm(client, confirmation, accent) {

@@ -15,6 +15,7 @@ import { buttonEmoji } from "../services/emojis.js";
 
 export const V2 = MessageFlags.IsComponentsV2;
 export const V2_EPHEMERAL = MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral;
+export const CLIENT_ACCENT = 0x7c3aed;
 
 export function text(content) {
   return new TextDisplayBuilder().setContent(String(content).slice(0, 3900));
@@ -34,10 +35,11 @@ export function heading(emojis, key, title) {
   return token ? `## ${token} ${title}` : `## ${title}`;
 }
 
-export function press(customId, label, style, emoji) {
+export function press(customId, label, style, emoji, options = {}) {
   const button = new ButtonBuilder().setCustomId(customId).setLabel(String(label).slice(0, 80)).setStyle(style);
   const parsed = buttonEmoji(emoji);
   if (parsed) button.setEmoji(parsed);
+  if (options.disabled) button.setDisabled(true);
   return button;
 }
 

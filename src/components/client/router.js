@@ -6,7 +6,7 @@ const UUID = "([0-9a-f-]{36})";
 
 export async function routeClient(interaction, app) {
   const id = interaction.customId ?? "";
-  if (!id.startsWith("atlas:panel:") && !id.startsWith("atlas:vm:") && !id.startsWith("atlas:modal:format:") && id !== "atlas:modal:moonlight" && id !== "atlas:modal:password") return false;
+  if (!id.startsWith("atlas:panel:") && !id.startsWith("atlas:vm:") && !id.startsWith("atlas:modal:format:") && !id.startsWith("atlas:modal:pin:") && id !== "atlas:modal:moonlight" && id !== "atlas:modal:password") return false;
   const guildId = interaction.guildId;
   const userId = interaction.user.id;
   const actor = {
@@ -49,9 +49,13 @@ export async function routeClient(interaction, app) {
     await present(interaction, await app.clients.refresh(guildId, userId));
     return true;
   }
-  if (id === "atlas:vm:power") {
+  if (id === "atlas:vm:power" || id === "atlas:vm:power:on" || id === "atlas:vm:power:off" || id === "atlas:vm:power:restart") {
     await ack(interaction, true);
-    await present(interaction, await app.clients.togglePower(guildId, userId));
+    const action = id === "atlas:vm:power:on" ? "on" : id === "atlas:vm:power:off" ? "off" : id === "atlas:vm:power:restart" ? "restart" : "toggle";
+    const payload = await app.clients.changePower(guildId, userId, action, {
+      onPending: (pending) => present(interaction, pending),
+    });
+    await present(interaction, payload);
     return true;
   }
   if (id === "atlas:panel:plan") {
@@ -60,7 +64,13 @@ export async function routeClient(interaction, app) {
     return true;
   }
   if (id === "atlas:vm:pin") {
-    const opened = app.clients.pinStart(guildId, userId);
+    await ack(interaction, false);
+    await present(interaction, app.clients.pinStart(guildId, userId).payload);
+    return true;
+  }
+  const pinEnter = new RegExp(`^atlas:vm:pin:enter:${UUID}$`).exec(id);
+  if (pinEnter) {
+    const opened = app.clients.pinModal(guildId, userId, pinEnter[1]);
     if (opened.modal) {
       await interaction.showModal(opened.modal);
       return true;
@@ -69,9 +79,17 @@ export async function routeClient(interaction, app) {
     await present(interaction, opened.payload);
     return true;
   }
-  if (id === "atlas:modal:moonlight") {
+  const pinCancel = new RegExp(`^atlas:vm:pin:cancel:${UUID}$`).exec(id);
+  if (pinCancel) {
+    await ack(interaction, true);
+    await present(interaction, app.clients.cancelPin(guildId, userId, pinCancel[1]));
+    return true;
+  }
+  const pinModal = new RegExp(`^atlas:modal:pin:${UUID}$`).exec(id);
+  if (pinModal || id === "atlas:modal:moonlight") {
     await ack(interaction, false);
-    await present(interaction, await app.clients.submitPin(guildId, userId, interaction.fields.getTextInputValue("pin").trim()));
+    const sessionId = pinModal ? pinModal[1] : "";
+    await present(interaction, await app.clients.submitPin(guildId, userId, interaction.fields.getTextInputValue("pin").trim(), sessionId));
     return true;
   }
   if (id === "atlas:vm:unpair") {

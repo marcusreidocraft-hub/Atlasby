@@ -56,13 +56,15 @@ test("o PIN sai para o IP público com o segredo compartilhado e não entra no l
   const errors = [];
   console.error = (...args) => errors.push(args.join(" "));
   try {
-    const view = await env.app.clients.submitPin(GUILD, CLIENT, "2468");
+    const opened = env.app.clients.pinStart(GUILD, CLIENT);
+    const view = await env.app.clients.submitPin(GUILD, CLIENT, "2468", opened.sessionId);
     assert.equal(calls[0].url, "http://203.0.113.10:7474/pin");
     assert.equal(calls[0].options.headers.authorization, "Bearer segredo-compartilhado");
     assert.equal(calls[0].options.body, JSON.stringify({ pin: "2468" }));
     assert.match(JSON.stringify(view), /Moonlight autorizado com acesso completo/);
     assert.equal(`${env.logs.join("\n")}\n${errors.join("\n")}`.includes("2468"), false);
-    const bad = await env.app.clients.submitPin(GUILD, CLIENT, "12");
+    const again = env.app.clients.pinStart(GUILD, CLIENT);
+    const bad = await env.app.clients.submitPin(GUILD, CLIENT, "12", again.sessionId);
     assert.match(JSON.stringify(bad), /4 dígitos/);
     assert.equal(calls.length, 1);
   } finally {
@@ -89,7 +91,8 @@ test("VM desligada, agente fora e segredo vazio têm avisos próprios", async ()
     assert.match(JSON.stringify(opened.payload), /Ligue a máquina primeiro/);
     assert.equal(calls, 0);
     env.repo.updatePower("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "ligada", 1);
-    const offline = await env.app.clients.submitPin(GUILD, CLIENT, "1357");
+    const retry = env.app.clients.pinStart(GUILD, CLIENT);
+    const offline = await env.app.clients.submitPin(GUILD, CLIENT, "1357", retry.sessionId);
     assert.match(JSON.stringify(offline), /Agente da VM não respondeu, tente de novo em instantes/);
     const empty = world(createSunshineAgent({ secret: "" }), "");
     try {
