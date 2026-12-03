@@ -7,7 +7,10 @@ $registrationPath = Join-Path $root "registration.json"
 $legacyConfigPath = Join-Path $legacyRoot "agent.config.json"
 $script:secret = ""
 $script:config = $null
+$script:missedLogons = 0
 $fails = @{}
+$autologonFile = Join-Path $PSScriptRoot "autologon.ps1"
+if (Test-Path $autologonFile) { . $autologonFile }
 
 function Write-AgentLog([string]$message) {
   try {
@@ -18,6 +21,8 @@ function Write-AgentLog([string]$message) {
     if ($script:config -and $script:config.AgentSecret) { $hidden += [string]$script:config.AgentSecret }
     if ($script:config -and $script:config.SunshinePassword) { $hidden += [string]$script:config.SunshinePassword }
     if ($script:config -and $script:config.SunshineUser) { $hidden += [string]$script:config.SunshineUser }
+    if ($script:config -and $script:config.WindowsPassword) { $hidden += [string]$script:config.WindowsPassword }
+    if ($script:config -and $script:config.WindowsUser) { $hidden += [string]$script:config.WindowsUser }
     foreach ($item in $hidden) {
       if ($item) { $clean = $clean.Replace($item, "[omitido]") }
     }
@@ -93,6 +98,8 @@ function Convert-AgentConfig($value) {
     SunshinePort = $sunshinePort
     SunshineUser = [string]$value.SunshineUser
     SunshinePassword = [string]$value.SunshinePassword
+    WindowsUser = [string]$value.WindowsUser
+    WindowsPassword = [string]$value.WindowsPassword
   }
 }
 
@@ -503,6 +510,13 @@ function Request-Screenshot {
   $script:captureHadUser = $false
   try {
     if (Ensure-CaptureNative) {
+      if ($script:config -and $script:config.WindowsUser -and $script:config.WindowsPassword -and -not (Find-LoggedSession)) {
+        if (Get-Command Enable-IgnixAutologon -ErrorAction SilentlyContinue) {
+          Enable-IgnixAutologon ([string]$script:config.WindowsUser) ([string]$script:config.WindowsPassword) | Out-Null
+        }
+        $until = [DateTime]::UtcNow.AddSeconds(4)
+        while ([DateTime]::UtcNow -lt $until -and -not (Find-LoggedSession)) { Start-Sleep -Milliseconds 400 }
+      }
       $session = Find-LoggedSession
       $mode = "winlogon"
       $desktop = "winsta0\Winlogon"
@@ -595,6 +609,67 @@ namespace AtlasCloudPC {
   }
 }
 
+function Test-AnyoneConnected {
+  try {
+    if (-not (Ensure-CaptureNative)) { return $false }
+    foreach ($session in [IgnixCapture.Native]::Sessions()) {
+      if ($session.Id -le 0) { continue }
+      if (-not [string]::IsNullOrWhiteSpace([string]$session.User)) { return $true }
+      if ([int]$session.State -eq 0) { return $true }
+    }
+  } catch {}
+  return $false
+}
+
+function Request-WindowsRestartForLogon {
+  $path = Join-Path $root "autologon-restart.json"
+  $now = [DateTime]::UtcNow
+  $count = 0
+  $window = $now
+  $pending = [DateTime]::MinValue
+  $state = Read-JsonFile $path
+  if ($state -and $state.windowStart) {
+    try { $window = [DateTime]::Parse([string]$state.windowStart).ToUniversalTime() } catch { $window = $now }
+    $count = [int]$state.count
+    if (($now - $window).TotalHours -ge 6) { $count = 0; $window = $now }
+  }
+  if ($state -and $state.pendingSince) {
+    try { $pending = [DateTime]::Parse([string]$state.pendingSince).ToUniversalTime() } catch { $pending = [DateTime]::MinValue }
+  }
+  if ($count -ge 2) {
+    Write-AgentLog "Autologon sem sessão. O limite de reinício do Windows nesta janela já foi usado. O print segue com a imagem de estado."
+    return
+  }
+  if ($pending -gt [DateTime]::MinValue -and ($now - $pending).TotalMinutes -lt 15) { return }
+  $count++
+  Save-JsonFile $path ([pscustomobject]@{
+    count = $count
+    windowStart = $window.ToString("o")
+    pendingSince = $now.ToString("o")
+  })
+  Write-AgentLog "Ninguém está conectado. O Windows vai reiniciar para o logon automático. A VM na Azure não é desligada."
+  $shutdown = Join-Path $env:SystemRoot "System32\shutdown.exe"
+  & $shutdown /r /t 30 /f /c "Ignix Cloud PC abre a área de trabalho."
+}
+
+function Watch-ConsoleLogon {
+  try {
+    if (-not $script:config -or -not $script:config.WindowsUser -or -not $script:config.WindowsPassword) { return }
+    if (-not (Get-Command Enable-IgnixAutologon -ErrorAction SilentlyContinue)) { return }
+    $enabled = Enable-IgnixAutologon ([string]$script:config.WindowsUser) ([string]$script:config.WindowsPassword)
+    if (-not $enabled) { return }
+    if (Find-LoggedSession) { $script:missedLogons = 0; return }
+    if (Test-AnyoneConnected) { return }
+    $script:missedLogons++
+    if ($script:missedLogons -ge 3) {
+      $script:missedLogons = 0
+      Request-WindowsRestartForLogon
+    }
+  } catch {
+    Write-AgentLog ("Autologon falhou: " + $_.Exception.Message)
+  }
+}
+
 function Start-AgentListener {
   $port = 7474
   if ($script:config.AgentPort) { $port = [int]$script:config.AgentPort }
@@ -603,7 +678,12 @@ function Start-AgentListener {
   $listener.Start()
   Write-AgentLog ("Agente da IGNIX CLOUD escutando na porta " + $port + ".")
   while ($listener.IsListening) {
-    $context = $listener.GetContext()
+    $async = $listener.BeginGetContext($null, $null)
+    if (-not $async.AsyncWaitHandle.WaitOne(30000)) {
+      Watch-ConsoleLogon
+      continue
+    }
+    $context = $listener.EndGetContext($async)
     $request = $context.Request
     $response = $context.Response
     $raw = ""
@@ -703,6 +783,11 @@ while ($true) {
     $script:config = $loaded
     $script:secret = [string]$loaded.AgentSecret
     Register-ThisVm $vmId
+    try {
+      if ($loaded.WindowsUser -and $loaded.WindowsPassword -and (Get-Command Enable-IgnixAutologon -ErrorAction SilentlyContinue)) {
+        Enable-IgnixAutologon ([string]$loaded.WindowsUser) ([string]$loaded.WindowsPassword) | Out-Null
+      }
+    } catch { Write-AgentLog ("Autologon não foi aplicado: " + $_.Exception.Message) }
     try { Start-CaptureInOpenSessions } catch { Write-AgentLog ("Não foi possível abrir o helper de print: " + $_.Exception.Message) }
     Start-AgentListener
   } catch {

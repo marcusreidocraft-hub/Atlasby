@@ -32,7 +32,13 @@ O agente que escuta a porta 7474 sobe como SYSTEM, na sessão 0. Essa sessão n�
 
 Com alguém logado, no console ou no RDP, conectado ou só desconectado, o serviço inicia o helper sozinho nessa sessão (`WTSQueryUserToken` e `CreateProcessAsUser`, desktop `winsta0\default`). Não precisa sair da conta e entrar de novo depois de instalar. O instalador também pede para o agente abrir o helper nas sessões que já estão abertas. A tarefa **Ignix Cloud PC Capture** continua no logon, para a próxima entrada.
 
-Sem ninguém logado, o helper sobe como SYSTEM no desktop `winsta0\Winlogon` da sessão do console e tenta a tela de entrada. Se a captura falhar, sair preta, não houver GPU ou não houver sessão, o agente devolve um JPEG roxo da IGNIX CLOUD com o hostname, "Nenhum usuário logado" ou "Tela bloqueada", a hora, a CPU e a RAM. `/tela` e o monitoramento mostram essa imagem.
+Sem ninguém logado, o agente entra de novo na conta local. O usuário e a senha vêm do userData (`WindowsUser` e `WindowsPassword`) ou de `.\install-agent.ps1 -WindowsUser "conta" -WindowsPassword "senha"`. A senha fica no segredo LSA `DefaultPassword`, do mesmo jeito que o Autologon da Sysinternals. O registro não recebe `DefaultPassword`. `AutoAdminLogon` e `ForceAutoLogon` ficam ligados, então sair da conta faz o Windows entrar de novo sem reiniciar a VM.
+
+Se a sessão não aparecer em cerca de 90 segundos e não houver ninguém conectado, o agente reinicia só o Windows, no máximo duas vezes a cada 6 horas. Ele não desliga a VM na Azure. Enquanto a área de trabalho não existe, vale a imagem de estado.
+
+O agente não bloqueia a tela depois do logon automático. A tela de bloqueio costuma sair preta no print, e o monitoramento perderia a área de trabalho. A VM não tem console físico. Quem entra por RDP continua usando a senha da conta.
+
+Se o logon automático não estiver configurado, o helper sobe como SYSTEM no desktop `winsta0\Winlogon` da sessão do console e tenta a tela de entrada. Se a captura falhar, sair preta, não houver GPU ou não houver sessão, o agente devolve um JPEG roxo da IGNIX CLOUD com o hostname, "Nenhum usuário logado" ou "Tela bloqueada", a hora, a CPU e a RAM. `/tela` e o monitoramento mostram essa imagem.
 
 Desconectar o RDP sem sair da conta deixa a sessão viva, mas o Windows pode parar de desenhar a área de trabalho. O print sai preto por isso. Só nesse caso, com a sessão já desconectada e fora do console, o agente usa `tscon` para levar essa sessão ao console. Isso não encerra a conta nem mexe numa sessão de RDP que ainda está conectada. Quando a pessoa entra de novo, o Windows devolve a mesma sessão. Se mesmo assim a tela continuar preta, vale a imagem de estado, com o texto "Tela bloqueada".
 
@@ -44,7 +50,7 @@ Se a resposta for que o agente não respondeu, confira se a tarefa está em exec
 
 1. No Sunshine, despareie os aparelhos.
 2. Na pasta do agente, como Administrador, execute `.\prepare-snapshot.ps1`.
-3. O script apaga a config, o registro da VM e o log. A tarefa do Windows fica instalada.
+3. O script apaga a config, o registro da VM, o log, o segredo LSA e desliga o autologon. A tarefa do Windows fica instalada. A senha da conta não entra na imagem.
 4. Confira que `C:\ProgramData\IgnixCloudPC\agent.config.json` não existe.
 5. Capture a snapshot ou a imagem da galeria.
 
@@ -54,12 +60,12 @@ A tarefa sobe com o Windows. O agente lê o identificador desta VM na Azure. Se 
 
 1. Config já gravada nesta VM.
 2. Config antiga em `C:\ProgramData\AtlasCloudPC\agent.config.json`, se a VM já usava o agente anterior.
-3. O userData da VM, em JSON codificado em base64, com `AgentSecret`, `SunshineUser` e `SunshinePassword`.
+3. O userData da VM, em JSON codificado em base64, com `AgentSecret`, `SunshineUser`, `SunshinePassword` e, se existirem, `WindowsUser` e `WindowsPassword`.
 4. As tags `ignix-agent-secret`, `ignix-sunshine-user` e `ignix-sunshine-password`.
 
 Quando encontra a config, grava só nesta VM e registra o identificador. Sem config, ele espera e tenta de novo. Não precisa colocar segredo na imagem.
 
-O bot, ao criar uma VM, grava esse userData quando `AGENT_SECRET` está definido. `SUNSHINE_USER` e `SUNSHINE_PASSWORD` são opcionais e entram no mesmo userData. Quem cria a VM direto na Azure pode colar o mesmo JSON no userData.
+O bot, ao criar uma VM, grava esse userData quando `AGENT_SECRET` está definido. `SUNSHINE_USER` e `SUNSHINE_PASSWORD` são opcionais e entram no mesmo userData. `VM_WINDOWS_USER` e `VM_WINDOWS_PASSWORD` também são opcionais: os dois juntos entram no userData para o logon automático da conta local. A imagem da galeria não traz perfil de sistema, então essa conta é a que o bot reaproveita. Quem cria a VM direto na Azure pode colar o mesmo JSON no userData.
 
 ## Uso proibido
 
@@ -91,7 +97,7 @@ Libere entrada TCP `7474` só para o endereço de saída do bot. As portas do Mo
 
 Não é obrigatório reinstalar. O bot continua chamando `GET /health`, `POST /pin` e `POST /unpair-all` com o mesmo Bearer. Uma VM antiga segue funcionando.
 
-Para trocar o programa, execute `.\install-agent.ps1` nessa VM. O print que funciona com ou sem alguém logado exige esse instalador de novo: `.\install-agent.ps1 -AgentSecret "o mesmo do bot"`. Se a config já está na VM, `.\install-agent.ps1` sozinho atualiza os arquivos e conserva o segredo. Não precisa sair e entrar de novo. Se a config antiga ainda estiver em `C:\ProgramData\AtlasCloudPC\agent.config.json`, o agente novo usa esse arquivo. `.\uninstall-agent.ps1` remove a tarefa e a pasta nova. `-RemoveLegacy` também apaga a pasta antiga.
+Para trocar o programa, execute `.\install-agent.ps1` nessa VM. O print e o logon automático exigem esse instalador de novo: `.\install-agent.ps1 -AgentSecret "o mesmo do bot" -WindowsUser "conta" -WindowsPassword "senha"`. Se a config já está na VM, `.\install-agent.ps1` sozinho atualiza os arquivos e conserva o segredo. Não precisa sair e entrar de novo. Se a config antiga ainda estiver em `C:\ProgramData\AtlasCloudPC\agent.config.json`, o agente novo usa esse arquivo. `.\uninstall-agent.ps1` remove a tarefa e a pasta nova. `-RemoveLegacy` também apaga a pasta antiga.
 
 ## Desinstalar
 

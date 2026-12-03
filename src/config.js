@@ -136,6 +136,8 @@ export function readConfig(env = {}) {
     monitorIntervalMs: parseMonitorInterval(env.MONITOR_INTERVAL_SECONDS) * 1000,
     sunshineUser: text(env.SUNSHINE_USER),
     sunshinePassword: text(env.SUNSHINE_PASSWORD),
+    windowsUser: text(env.VM_WINDOWS_USER).replace(/^\.\\/, ""),
+    windowsPassword: text(env.VM_WINDOWS_PASSWORD),
     serverPort: parsePort(env.SERVER_PORT),
     wyzecash: {
       apiKey: text(env.WYZECASH_API_KEY),

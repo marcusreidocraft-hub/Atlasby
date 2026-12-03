@@ -4,6 +4,8 @@ param(
   [string]$AgentSecret = "",
   [string]$SunshineUser = "",
   [string]$SunshinePassword = "",
+  [string]$WindowsUser = "",
+  [string]$WindowsPassword = "",
   [int]$AgentPort = 7474
 )
 $ErrorActionPreference = "Stop"
@@ -18,7 +20,8 @@ $capture = Join-Path $here "capture.ps1"
 $guard = Join-Path $here "guard.ps1"
 $sink = Join-Path $here "sink.ps1"
 $lists = Join-Path $here "blocklists"
-if (-not (Test-Path $source) -or -not (Test-Path $capture) -or -not (Test-Path $guard) -or -not (Test-Path $sink) -or -not (Test-Path $lists)) {
+$autologon = Join-Path $here "autologon.ps1"
+if (-not (Test-Path $source) -or -not (Test-Path $capture) -or -not (Test-Path $guard) -or -not (Test-Path $sink) -or -not (Test-Path $lists) -or -not (Test-Path $autologon)) {
   Write-Host "Não encontrei agent.ps1, capture.ps1, guard.ps1 ou a pasta blocklists. Nada foi instalado."
   exit 1
 }
@@ -30,6 +33,7 @@ Copy-Item $source (Join-Path $dest "agent.ps1") -Force
 Copy-Item $capture (Join-Path $dest "capture.ps1") -Force
 Copy-Item $guard (Join-Path $dest "guard.ps1") -Force
 Copy-Item $sink (Join-Path $dest "sink.ps1") -Force
+Copy-Item $autologon (Join-Path $dest "autologon.ps1") -Force
 Copy-Item (Join-Path $lists "domains.txt") (Join-Path $shipped "domains.txt") -Force
 Copy-Item (Join-Path $lists "processes.txt") (Join-Path $shipped "processes.txt") -Force
 Copy-Item (Join-Path $shipped "domains.txt") (Join-Path $block "domains.txt") -Force
@@ -39,16 +43,46 @@ foreach ($extra in @("extra-domains.txt", "extra-processes.txt")) {
   if (-not (Test-Path $target)) { Copy-Item (Join-Path $lists $extra) $target }
 }
 icacls $block /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX" | Out-Null
-if ($AgentSecret) {
-  $runtime = [pscustomobject]@{
-    AgentSecret = $AgentSecret
-    AgentPort = $AgentPort
-    SunshinePort = 47990
-    SunshineUser = $SunshineUser
-    SunshinePassword = $SunshinePassword
+$configFile = Join-Path $dest "agent.config.json"
+$current = $null
+if (Test-Path $configFile) {
+  try { $current = Get-Content -Raw -Path $configFile | ConvertFrom-Json } catch { $current = $null }
+}
+if ($AgentSecret -or ($WindowsUser -and $WindowsPassword)) {
+  $secret = $AgentSecret
+  if (-not $secret -and $current) { $secret = [string]$current.AgentSecret }
+  $account = ""
+  $accountPassword = ""
+  if ($WindowsUser -and $WindowsPassword) {
+    $account = $WindowsUser
+    $accountPassword = $WindowsPassword
+  } elseif ($current) {
+    $account = [string]$current.WindowsUser
+    $accountPassword = [string]$current.WindowsPassword
   }
-  $runtime | ConvertTo-Json -Compress | Set-Content -Path (Join-Path $dest "agent.config.json") -Encoding UTF8
-  Write-Host "Configuração gravada só nesta VM, para teste. Rode prepare-snapshot.ps1 antes de capturar a imagem."
+  $sunUser = $SunshineUser
+  $sunPassword = $SunshinePassword
+  if (-not $sunUser -and $current) { $sunUser = [string]$current.SunshineUser }
+  if (-not $sunPassword -and $current) { $sunPassword = [string]$current.SunshinePassword }
+  if ($secret) {
+    $runtime = [pscustomobject]@{
+      AgentSecret = $secret
+      AgentPort = $AgentPort
+      SunshinePort = 47990
+      SunshineUser = $sunUser
+      SunshinePassword = $sunPassword
+      WindowsUser = $account
+      WindowsPassword = $accountPassword
+    }
+    $runtime | ConvertTo-Json -Compress | Set-Content -Path $configFile -Encoding UTF8
+    Write-Host "Configuração gravada só nesta VM, para teste. Rode prepare-snapshot.ps1 antes de capturar a imagem."
+  }
+}
+if ($WindowsUser -and $WindowsPassword) {
+  . (Join-Path $dest "autologon.ps1")
+  $opened = Enable-IgnixAutologon $WindowsUser $WindowsPassword
+  if ($opened) { Write-Host "Logon automático da conta local configurado. A senha fica no segredo LSA, não no registro." }
+  else { Write-Host "A conta local não foi encontrada. O logon automático não foi ligado." }
 }
 netsh advfirewall firewall delete rule name="Ignix Cloud PC Agent" | Out-Null
 netsh advfirewall firewall add rule name="Ignix Cloud PC Agent" dir=in action=allow protocol=TCP localport=$AgentPort | Out-Null
