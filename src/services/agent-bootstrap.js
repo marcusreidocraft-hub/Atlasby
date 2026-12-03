@@ -1,4 +1,4 @@
-export function agentUserData({ secret = "", port = 7474, sunshineUser = "", sunshinePassword = "" } = {}) {
+export function agentUserData({ secret = "", port = 7474, sunshineUser = "", sunshinePassword = "", botUrl = "" } = {}) {
   const clean = String(secret || "").trim();
   if (!clean) return "";
   const payload = {
@@ -8,6 +8,8 @@ export function agentUserData({ secret = "", port = 7474, sunshineUser = "", sun
     SunshineUser: String(sunshineUser || ""),
     SunshinePassword: String(sunshinePassword || ""),
   };
+  const report = String(botUrl || "").trim().replace(/\/$/, "");
+  if (report) payload.BotUrl = report;
   return Buffer.from(JSON.stringify(payload), "utf8").toString("base64");
 }
 
@@ -17,6 +19,7 @@ export function applyAgentUserData(parameters, config = {}) {
     port: config.agentPort,
     sunshineUser: config.sunshineUser,
     sunshinePassword: config.sunshinePassword,
+    botUrl: config.publicUrl,
   });
   if (!userData) return parameters;
   return { ...parameters, userData };

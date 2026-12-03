@@ -124,6 +124,7 @@ export function readConfig(env = {}) {
     dataDir: text(env.DATA_DIR) || "data",
     agentSecret: text(env.AGENT_SECRET),
     agentPort: parseAgentPort(env.AGENT_PORT),
+    blockAction: text(env.BLOCK_ACTION).toLowerCase() === "warn" ? "warn" : "shutdown",
     sunshineUser: text(env.SUNSHINE_USER),
     sunshinePassword: text(env.SUNSHINE_PASSWORD),
     serverPort: parsePort(env.SERVER_PORT),

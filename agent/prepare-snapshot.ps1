@@ -5,8 +5,9 @@ if (-not $admin) {
   Write-Host "Execute como Administrador. Nada foi limpo."
   exit 1
 }
-Stop-ScheduledTask -TaskName "Ignix Cloud PC Agent" -ErrorAction SilentlyContinue
-Stop-ScheduledTask -TaskName "Ignix Cloud PC Capture" -ErrorAction SilentlyContinue
+foreach ($task in @("Ignix Cloud PC Agent", "Ignix Cloud PC Capture", "Ignix Cloud PC Guard", "Ignix Cloud PC Sink")) {
+  Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
+}
 $paths = @(
   "C:\ProgramData\IgnixCloudPC\agent.config.json",
   "C:\ProgramData\IgnixCloudPC\registration.json",

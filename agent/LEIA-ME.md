@@ -57,6 +57,18 @@ Quando encontra a config, grava só nesta VM e registra o identificador. Sem con
 
 O bot, ao criar uma VM, grava esse userData quando `AGENT_SECRET` está definido. `SUNSHINE_USER` e `SUNSHINE_PASSWORD` são opcionais e entram no mesmo userData. Quem cria a VM direto na Azure pode colar o mesmo JSON no userData.
 
+## Uso proibido
+
+A imagem já bloqueia site adulto, torrent e pirataria de jogos, e também programas como qBittorrent, uTorrent, BitTorrent, Deluge e Transmission. A lista fica em `C:\ProgramData\IgnixCloudPC\block`. O usuário comum não consegue gravar nela. Se alguém alterar o arquivo `hosts` ou a lista principal, a tarefa **Ignix Cloud PC Guard** reescreve os dois.
+
+`extra-domains.txt` e `extra-processes.txt` são as listas extras. Elas não são reescritas pela imagem.
+
+Quando há uma tentativa, o agente mata o processo ou responde o site em `127.0.0.1`, anota data, hora, tipo e alvo, tira um print se a sessão do usuário existir e avisa o bot em `POST /agent/v1/violation`. O bot registra o histórico, manda mensagem privada ao cliente, avisa o canal de logs e, no padrão, desliga a VM na Azure.
+
+`BLOCK_ACTION=shutdown` é o padrão. `BLOCK_ACTION=warn` é o modo de teste: bloqueia e avisa, sem desligar. A URL do bot entra no userData da VM (`BotUrl`), junto com o segredo. Sem essa URL, o evento fica só no log local `events.log`.
+
+Desconectar o RDP sem sair da conta não desliga o bloqueio. Ele sobe com o Windows, como SYSTEM.
+
 ## Porta no NSG
 
 Libere entrada TCP `7474` só para o endereço de saída do bot. As portas do Moonlight e do RDP continuam as que o grupo de segurança já abre.

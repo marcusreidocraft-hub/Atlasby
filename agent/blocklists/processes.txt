@@ -1,0 +1,24 @@
+# Processos bloqueados pela IGNIX CLOUD. Nome do processo, sem .exe.
+qbittorrent
+utorrent
+utweb
+bittorrent
+deluge
+deluged
+transmission-qt
+transmission-daemon
+transmission-gtk
+vuze
+azureus
+frostwire
+picotorrent
+tixati
+biglybt
+webtorrent
+hydralauncher
+goldberg
+smartsteamemu
+steamemulator
+revloader
+onlinefix
+onlinefix64

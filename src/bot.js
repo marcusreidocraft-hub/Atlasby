@@ -1,4 +1,4 @@
-import { Client, Events, GatewayIntentBits } from "discord.js";
+import { AttachmentBuilder, Client, ContainerBuilder, Events, GatewayIntentBits, MessageFlags, TextDisplayBuilder } from "discord.js";
 import { createApp } from "./app.js";
 import { fail, logInteractionError } from "./components/reply.js";
 import { routeClient } from "./components/client/router.js";
@@ -21,6 +21,28 @@ import { attendanceOf } from "./loja/attendance.js";
 import { repairVmLinks } from "./services/vm-link.js";
 import { handleProtectedMention, ownerIdFromApplication } from "./mention/guard.js";
 import { routeResellerAutocomplete, routeResellerCommand } from "./reseller/router.js";
+
+async function publishBlock(client, app, event) {
+  const container = new ContainerBuilder()
+    .setAccentColor(0x7c3aed)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(event.text));
+  const payload = { components: [container], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } };
+  if (event.image) payload.files = [new AttachmentBuilder(event.image, { name: "tela.jpg" })];
+  try {
+    const user = await client.users.fetch(event.client.userId);
+    await user.send(payload);
+  } catch {
+    // A mensagem privada pode estar fechada.
+  }
+  const settings = app.repo.getSettings(event.client.guildId);
+  const channelId = settings.logChannelId || app.config.adminLogChannelId;
+  if (!channelId) return;
+  try {
+    await deliver(client, channelId, payload);
+  } catch {
+    // O canal de logs pode estar indisponível.
+  }
+}
 
 async function deliver(client, channelId, payload) {
   const channel = await client.channels.fetch(channelId);
@@ -167,7 +189,14 @@ export async function startBot({ config, repo, client = new Client({ intents: [G
       if (result.paid && result.orderId) setImmediate(() => fulfill(client, app, result.orderId));
       else if (result.chargeCleared && result.orderId) setImmediate(() => refreshPurchaseSummary(client, app, result.orderId));
       return result.status;
-    }, { resellers: app.resellers });
+    }, {
+      resellers: app.resellers,
+      blocks: async (raw, headers, remote) => {
+        const result = await app.blocks.receive(raw, headers, remote);
+        for (const event of result.events || []) setImmediate(() => publishBlock(client, app, event));
+        return result.status;
+      },
+    });
     await new Promise((resolve, reject) => {
       server.once("error", reject);
       server.listen(config.serverPort, "0.0.0.0", () => {

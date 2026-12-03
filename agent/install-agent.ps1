@@ -15,14 +15,30 @@ if (-not $admin) {
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $source = Join-Path $here "agent.ps1"
 $capture = Join-Path $here "capture.ps1"
-if (-not (Test-Path $source) -or -not (Test-Path $capture)) {
-  Write-Host "Não encontrei agent.ps1 e capture.ps1 nesta pasta. Nada foi instalado."
+$guard = Join-Path $here "guard.ps1"
+$sink = Join-Path $here "sink.ps1"
+$lists = Join-Path $here "blocklists"
+if (-not (Test-Path $source) -or -not (Test-Path $capture) -or -not (Test-Path $guard) -or -not (Test-Path $sink) -or -not (Test-Path $lists)) {
+  Write-Host "Não encontrei agent.ps1, capture.ps1, guard.ps1 ou a pasta blocklists. Nada foi instalado."
   exit 1
 }
 $dest = "C:\ProgramData\IgnixCloudPC"
-New-Item -ItemType Directory -Force -Path $dest | Out-Null
+$block = Join-Path $dest "block"
+$shipped = Join-Path $block "shipped"
+New-Item -ItemType Directory -Force -Path $shipped | Out-Null
 Copy-Item $source (Join-Path $dest "agent.ps1") -Force
 Copy-Item $capture (Join-Path $dest "capture.ps1") -Force
+Copy-Item $guard (Join-Path $dest "guard.ps1") -Force
+Copy-Item $sink (Join-Path $dest "sink.ps1") -Force
+Copy-Item (Join-Path $lists "domains.txt") (Join-Path $shipped "domains.txt") -Force
+Copy-Item (Join-Path $lists "processes.txt") (Join-Path $shipped "processes.txt") -Force
+Copy-Item (Join-Path $shipped "domains.txt") (Join-Path $block "domains.txt") -Force
+Copy-Item (Join-Path $shipped "processes.txt") (Join-Path $block "processes.txt") -Force
+foreach ($extra in @("extra-domains.txt", "extra-processes.txt")) {
+  $target = Join-Path $block $extra
+  if (-not (Test-Path $target)) { Copy-Item (Join-Path $lists $extra) $target }
+}
+icacls $block /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX" | Out-Null
 if ($AgentSecret) {
   $runtime = [pscustomobject]@{
     AgentSecret = $AgentSecret
@@ -49,5 +65,14 @@ $captureTrigger = New-ScheduledTaskTrigger -AtLogOn
 $users = (New-Object System.Security.Principal.SecurityIdentifier("S-1-5-32-545")).Translate([System.Security.Principal.NTAccount]).Value
 $capturePrincipal = New-ScheduledTaskPrincipal -GroupId $users -RunLevel Limited
 Register-ScheduledTask -TaskName "Ignix Cloud PC Capture" -Action $captureAction -Trigger $captureTrigger -Principal $capturePrincipal -Settings $settings -Force | Out-Null
+foreach ($pair in @(
+  @{ Name = "Ignix Cloud PC Guard"; File = "guard.ps1" },
+  @{ Name = "Ignix Cloud PC Sink"; File = "sink.ps1" }
+)) {
+  $taskAction = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dest\$($pair.File)`""
+  Register-ScheduledTask -TaskName $pair.Name -Action $taskAction -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+  Start-ScheduledTask -TaskName $pair.Name
+}
 Write-Host "Agente da IGNIX CLOUD instalado. Ele sobe com o Windows e reinicia se cair. O print sobe no logon do usuário, porque a sessão do serviço não vê a área de trabalho."
+Write-Host "O bloqueio de sites e programas proibidos já entra na imagem. A lista não fica editável pelo usuário comum."
 Write-Host "A imagem ainda não deve levar segredo."

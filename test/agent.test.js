@@ -41,9 +41,9 @@ test("o userData leva a config da VM e a imagem do agente continua vazia", async
   assert.equal(recorded[0].osProfile, undefined);
   assert.equal(JSON.parse(Buffer.from(recorded[0].userData, "base64").toString("utf8")).AgentSecret, "segredo-da-vm");
 
-  const folder = fs.readdirSync(path.join(process.cwd(), "agent"))
-    .filter((name) => name !== "agent.config.json")
-    .map((name) => fs.readFileSync(path.join(process.cwd(), "agent", name), "utf8"))
+  const folder = fs.readdirSync(path.join(process.cwd(), "agent"), { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name !== "agent.config.json")
+    .map((entry) => fs.readFileSync(path.join(process.cwd(), "agent", entry.name), "utf8"))
     .join("\n");
   assert.equal(folder.includes("segredo-da-vm"), false);
   assert.equal(folder.includes("senha-local"), false);

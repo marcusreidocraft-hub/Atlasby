@@ -1,0 +1,34 @@
+# Sites bloqueados pela IGNIX CLOUD. Um domínio por linha.
+# Adulto
+pornhub.com
+www.pornhub.com
+xvideos.com
+www.xvideos.com
+xnxx.com
+www.xnxx.com
+xhamster.com
+www.xhamster.com
+redtube.com
+youporn.com
+onlyfans.com
+www.onlyfans.com
+# Torrent
+thepiratebay.org
+www.thepiratebay.org
+1337x.to
+www.1337x.to
+rarbg.to
+nyaa.si
+torrentgalaxy.to
+limetorrents.lol
+yts.mx
+eztv.re
+# Pirataria de jogos
+fitgirl-repacks.site
+dodi-repacks.site
+steamunlocked.net
+igg-games.com
+skidrowrepacks.com
+oceanofgames.com
+apunkagames.com
+game3rb.com

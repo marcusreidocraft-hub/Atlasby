@@ -11,6 +11,7 @@ import { createInviteBook } from "./invites/book.js";
 import { createInviteTracker } from "./invites/tracker.js";
 import { createSubscriptionBook } from "./assinatura/azure.js";
 import { createResellers } from "./reseller/service.js";
+import { createBlockGuard } from "./block/guard.js";
 
 export function createApp({ config, repo, infra, now = () => Date.now(), deliverLog = null, sunshine = null }) {
   const sealer = createSealer(config.credentialsKey);
@@ -31,5 +32,6 @@ export function createApp({ config, repo, infra, now = () => Date.now(), deliver
   const invites = createInviteTracker({ book: createInviteBook({ repo, now }), repo, config });
   const subscription = createSubscriptionBook({ config, now });
   const resellers = createResellers({ repo, infra, audit, config, now });
-  return { config, repo, infra, emojis, clients, admin, sealer, store, payments, audit, invites, provisioner, subscription, resellers };
+  const blocks = createBlockGuard({ config, repo, infra, audit, now });
+  return { config, repo, infra, emojis, clients, admin, sealer, store, payments, audit, invites, provisioner, subscription, resellers, blocks };
 }
