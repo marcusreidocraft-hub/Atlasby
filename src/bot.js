@@ -19,6 +19,7 @@ import { formatDate, PLAN_LABEL } from "./services/plans.js";
 import { PLAN_NAMES } from "./loja/products.js";
 import { attendanceOf } from "./loja/attendance.js";
 import { repairVmLinks } from "./services/vm-link.js";
+import { handleProtectedMention, ownerIdFromApplication } from "./mention/guard.js";
 import { routeResellerAutocomplete, routeResellerCommand } from "./reseller/router.js";
 
 async function deliver(client, channelId, payload) {
@@ -122,7 +123,7 @@ async function fulfill(client, app, orderId) {
   }
 }
 
-export async function startBot({ config, repo, client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildInvites] }) }) {
+export async function startBot({ config, repo, client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildInvites, GatewayIntentBits.GuildMessages, ...(config.messageContentIntent ? [GatewayIntentBits.MessageContent] : [])] }) }) {
   const infra = createInfrastructure(config);
   const bridge = { send: async () => false };
   const app = createApp({ config, repo, infra, deliverLog: (channelId, payload) => bridge.send(channelId, payload) });
@@ -141,8 +142,18 @@ export async function startBot({ config, repo, client = new Client({ intents: [G
       logInteractionError(error);
     });
   });
+  let applicationOwnerId = "";
+  client.on(Events.MessageCreate, (message) => {
+    handleProtectedMention(message, app, { applicationOwnerId }).catch((error) => console.warn(`Menção: ${error?.code || "erro"}`));
+  });
   client.once(Events.ClientReady, async (ready) => {
     console.log(`Ignix Cloud PC conectado como ${ready.user.tag}.`);
+    try {
+      await ready.application?.fetch?.();
+      applicationOwnerId = ownerIdFromApplication(ready.application);
+    } catch (error) {
+      console.warn(`Dono do aplicativo não lido. ${error?.code || "erro"}`);
+    }
     await registerCommands(config);
     await app.emojis.refresh(ready);
     await app.invites.warm(ready);

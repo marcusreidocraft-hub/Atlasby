@@ -6,6 +6,7 @@ import { attachTickets } from "../tickets/db.js";
 import { attachAnnouncements } from "../announce/db.js";
 import { attachInvites } from "../invites/db.js";
 import { attachResellers } from "../reseller/db.js";
+import { attachMentions } from "../mention/db.js";
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS clients (
@@ -174,12 +175,14 @@ export function openDatabase(dataDir) {
   const announcements = attachAnnouncements(db);
   const invites = attachInvites(db);
   const resellers = attachResellers(db);
+  const mentions = attachMentions(db);
   return {
     ...store,
     ...tickets,
     ...announcements,
     ...invites,
     ...resellers,
+    ...mentions,
     file,
     close() {
       db.close();

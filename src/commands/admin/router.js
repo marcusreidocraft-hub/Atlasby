@@ -224,7 +224,9 @@ export async function routeAdminComponent(interaction, app) {
   if (id.startsWith("atlas:attend:")) {
     await ack(interaction, true);
     const roles = [...new Set(interaction.values || [])].filter((id) => /^\d{17,20}$/.test(id)).slice(0, 10);
-    const patch = id.endsWith("role")
+    const patch = id.endsWith("protected")
+      ? { ticket: { protectedUserIds: roles.slice(0, 5) } }
+      : id.endsWith("role")
       ? { supportRoleId: roles[0] || "", ticket: { staffRoleIds: roles } }
       : id.endsWith("category")
         ? { ticketCategoryId: interaction.values?.[0] }

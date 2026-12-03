@@ -81,6 +81,13 @@ function parseAgentPort(value) {
   return number;
 }
 
+function parseWindowHours(value) {
+  if (!text(value)) return 24;
+  const number = Number(text(value));
+  if (!Number.isInteger(number) || number < 1 || number > 168) return 24;
+  return number;
+}
+
 function parseTtl(value) {
   const number = Number(text(value));
   if (!Number.isInteger(number) || number < 15 || number > 300) return 60;
@@ -125,6 +132,8 @@ export function readConfig(env = {}) {
     publicUrl: parseUrl(env.PUBLIC_URL).replace(/\/$/, ""),
     confirmationTtlMs: parseTtl(env.CONFIRMATION_TTL_SECONDS) * 1000,
     messageContentIntent: parseBoolean(env.ENABLE_MESSAGE_CONTENT_INTENT, false),
+    protectedUserIds: snowflakes(env.PROTECTED_USER_IDS),
+    mentionWindowMs: parseWindowHours(env.PROTECTED_MENTION_WINDOW_HOURS) * 60 * 60 * 1000,
     panelColor: parsePanelColor(env.PANEL_COLOR),
     bannerUrl: parseUrl(env.PANEL_BANNER_URL),
     storeBannerUrl: parseUrl(env.STORE_BANNER_URL),

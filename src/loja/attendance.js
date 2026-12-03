@@ -1,4 +1,4 @@
-import { ActionRowBuilder, ChannelSelectMenuBuilder, ChannelType, PermissionFlagsBits, RoleSelectMenuBuilder } from "discord.js";
+import { ActionRowBuilder, ChannelSelectMenuBuilder, ChannelType, PermissionFlagsBits, RoleSelectMenuBuilder, UserSelectMenuBuilder } from "discord.js";
 import { isAdmin } from "../services/admin.js";
 import { container, text } from "../panels/ui.js";
 import { emojiText } from "./emojis.js";
@@ -46,12 +46,16 @@ export function renderAttendance(settings, accent) {
       `Cargos da equipe: ${roles.length ? roles.map((id) => `<@&${id}>`).join(" ") : "não definidos"}`,
       `Categoria dos tickets: ${settings.ticketCategoryId ? `<#${settings.ticketCategoryId}>` : "não definida"}`,
       `Canal de logs: ${settings.logChannelId ? `<#${settings.logChannelId}>` : "não definido"}`,
+      `Protegidos contra menção: ${(settings.ticket?.protectedUserIds || []).length ? settings.ticket.protectedUserIds.map((id) => `<@${id}>`).join(" ") : "só o dono do aplicativo"}`,
       "Esses cargos veem, respondem e fecham os tickets. O aviso de abertura menciona cada um uma vez. Administradores continuam com acesso.",
       "Os logs recebem transações, transcrições e alertas de provisionamento.",
       "Se os cargos ficarem vazios, vale `ADMIN_ROLE_IDS`. Sem canal de logs, vale `ADMIN_LOG_CHANNEL_ID`.",
     ].join("\n")));
     root.addActionRowComponents(new ActionRowBuilder().addComponents(
       new RoleSelectMenuBuilder().setCustomId("atlas:attend:role").setPlaceholder("Cargos da equipe").setMinValues(1).setMaxValues(10),
+    ));
+    root.addActionRowComponents(new ActionRowBuilder().addComponents(
+      new UserSelectMenuBuilder().setCustomId("atlas:attend:protected").setPlaceholder("Pessoas protegidas contra menção").setMinValues(1).setMaxValues(5),
     ));
     root.addActionRowComponents(new ActionRowBuilder().addComponents(
       new ChannelSelectMenuBuilder().setCustomId("atlas:attend:category").setPlaceholder("Categoria dos tickets").addChannelTypes(ChannelType.GuildCategory).setMinValues(1).setMaxValues(1),

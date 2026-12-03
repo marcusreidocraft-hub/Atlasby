@@ -39,7 +39,9 @@ Sem `ALLOWED_GUILD_IDS` o bot sobe, mas não registra comandos nem responde.
 | `WYZECASH_WEBHOOK_SECRET` | vazio | segredo de assinatura do webhook |
 | `WYZECASH_API_BASE` | `https://app.wyzecash.com.br/v1` | endereço da API |
 | `CONFIRMATION_TTL_SECONDS` | `60` | prazo da formatação, de 15 a 300 |
-| `ENABLE_MESSAGE_CONTENT_INTENT` | falso | lida e não usada |
+| `ENABLE_MESSAGE_CONTENT_INTENT` | falso | libera o conteúdo das mensagens. A proteção contra menção ao dono precisa dele ligado no portal e aqui |
+| `PROTECTED_USER_IDS` | vazio | IDs extras protegidos contra menção, além do dono do aplicativo |
+| `PROTECTED_MENTION_WINDOW_HOURS` | `24` | prazo para o aviso esquecer. O mute zera o contador na hora |
 | `PANEL_COLOR` | `5865F2` | cor dos containers, com ou sem `#` |
 | `PANEL_BANNER_URL` | vazio | imagem https da galeria e da miniatura |
 | `SUPPORT_CHANNEL_URL` | vazio | botão Suporte / Tickets |
@@ -98,7 +100,7 @@ Planos: semanal soma 7 dias, quinzenal 15 e mensal 30, no fuso `America/Sao_Paul
 
 ## Atendimento
 
-`/configurar-atendimento` escolhe até dez cargos da equipe, a categoria e o canal de logs. Os cargos veem e respondem os tickets novos, são mencionados uma vez na abertura e podem fechar o atendimento. Administradores continuam com acesso. Um administrador publica a central com `/atendimento-publicar` no canal desejado. O membro escolhe Suporte, Parcerias ou Outros, descreve o motivo e recebe o link do canal privado. A equipe usa o seletor **Ações administrativas** para chamar o cliente, abrir ou remover a sala de voz, adicionar ou remover um membro, gerar o Pix ou fechar o ticket. O horário do rodapé muda com `/configurar horario`. Um emoji da central muda com `/configurar ticket-emoji`. Quem não é da equipe vê que a ação é restrita. Fechar grava a transcrição em HTML no canal de logs e tenta enviar o mesmo arquivo no privado de quem abriu. `/tickets limpar` pede confirmação e apaga todos os tickets abertos. A transcrição sai antes, quando o canal de logs existe. Um pedido ainda não entregue é cancelado. Uma máquina já entregue permanece.
+`/configurar-atendimento` escolhe até dez cargos da equipe, a categoria e o canal de logs. Os cargos veem e respondem os tickets novos, são mencionados uma vez na abertura e podem fechar o atendimento. Administradores continuam com acesso. Um administrador publica a central com `/atendimento-publicar` no canal desejado. O membro escolhe Suporte, Parcerias ou Outros, descreve o motivo e recebe o link do canal privado. A equipe usa o seletor **Ações administrativas** para chamar o cliente, abrir ou remover a sala de voz, adicionar ou remover um membro, gerar o Pix ou fechar o ticket. O horário do rodapé muda com `/configurar horario`. Um emoji da central muda com `/configurar ticket-emoji`. Quem não é da equipe vê que a ação é restrita. Marcar o dono da Ignix Cloud PC apaga a mensagem. O primeiro aviso some em cerca de 10 segundos e também vai no privado, se a mensagem privada estiver aberta. A repetição dentro de 24 horas deixa a pessoa 30 minutos sem falar. Bots, o próprio dono, administrador e a equipe não entram nessa conta. O bot precisa dos intents Mensagens do servidor e Conteúdo de mensagens, e das permissões Gerenciar mensagens e Moderar membros. Sem a permissão, o canal de logs recebe o aviso e a ação não quebra. `/configurar-atendimento` também pode escolher até cinco pessoas protegidas. Fechar grava a transcrição em HTML no canal de logs e tenta enviar o mesmo arquivo no privado de quem abriu. `/tickets limpar` pede confirmação e apaga todos os tickets abertos. A transcrição sai antes, quando o canal de logs existe. Um pedido ainda não entregue é cancelado. Uma máquina já entregue permanece.
 
 ## Termos
 
