@@ -24,6 +24,16 @@ Invoke-RestMethod http://127.0.0.1:7474/health -Headers @{ Authorization = "Bear
 
 A resposta esperada traz `ok: true`. No Discord, use **Liberar PIN** com a VM ligada. O bot envia os 4 dígitos para `POST /pin`. **Desparear dispositivos** chama `POST /unpair-all`.
 
+Um administrador pede o print com `/tela`. O bot chama `GET /screenshot` com o mesmo Bearer. A resposta é um JPEG comprimido da tela principal. O arquivo não fica na VM nem no log.
+
+## Print da tela
+
+O agente que escuta a porta 7474 sobe como SYSTEM, na sessão 0. Essa sessão não enxerga a área de trabalho. Por isso o instalador registra a tarefa **Ignix Cloud PC Capture**, que abre `capture.ps1` no logon de cada usuário. É esse programa, na sessão de quem está logado, que faz a captura quando o bot pede.
+
+Depois de instalar, entre na conta da VM uma vez para a tarefa de captura iniciar. Ela continua rodando se a pessoa só desconectar o RDP, sem sair da conta: a sessão fica desconectada e a área de trabalho continua lá. Se a pessoa sair da conta, ou se ninguém estiver logado, o print responde que não há tela. A tela de bloqueio do Windows pode sair preta ou só com a tela de bloqueio.
+
+O print não entra na imagem. `prepare-snapshot.ps1` apaga qualquer JPEG temporário.
+
 Se a resposta for que o agente não respondeu, confira se a tarefa está em execução e se a porta 7474 está aberta.
 
 ## Limpar antes da snapshot

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { renderAddPicker, renderAzureVmList, renderClientList, renderContinue, renderDuplicateConfirm, renderDuplicatePick, renderRemoveConfirm, renderRenewReview, renderReview, renderVmPicker, specsModal, step1Modal, step2Modal, step3Modal } from "../panels/admin.js";
+import { renderScreen } from "../panels/control.js";
 import { notice } from "../panels/ui.js";
 import { logInteractionError } from "../components/reply.js";
 import { vmOptionValue } from "./provider.js";
@@ -30,7 +31,15 @@ function sealValue(sealer, value) {
   return { ok: true, cipher: sealer.seal(value) };
 }
 
-export function createAdmin({ config, repo, audit, sealer, emojis, now, infra }) {
+function screenMessage(error) {
+  if (error === "unconfigured") return "O agente não está configurado. Defina AGENT_SECRET no host.";
+  if (error === "noip") return "Esta máquina não tem IP público. Nada foi pedido.";
+  if (error === "timeout" || error === "offline") return "Agente da VM não respondeu, tente de novo em instantes";
+  if (error === "noscreen") return "Não há uma sessão com área de trabalho. A pessoa precisa estar logada na VM. Desconectar o RDP sem sair da conta ainda mostra a tela. Sair da conta, não.";
+  return "O print não chegou. Tente de novo em instantes.";
+}
+
+export function createAdmin({ config, repo, audit, sealer, emojis, now, infra, sunshine = null }) {
   function gate(actor) {
     return isAdmin(actor, config) ? null : denied(config.panelColor);
   }
@@ -52,6 +61,17 @@ export function createAdmin({ config, repo, audit, sealer, emojis, now, infra })
 
   return {
     isAdmin: (actor) => isAdmin(actor, config),
+    async screen(guildId, actor, userId) {
+      const blocked = gate(actor);
+      if (blocked) return blocked;
+      const client = repo.getByOwner(guildId, userId);
+      if (!client) return notice("Este membro não tem máquina cadastrada.", config.panelColor);
+      if (client.powerStatus === "desligada") return notice("A VM está desligada. Ligue a máquina primeiro.", config.panelColor);
+      const shot = await sunshine?.screenshot?.(client.publicIp);
+      if (!shot?.ok) return notice(screenMessage(shot?.error), config.panelColor);
+      await logged(actor, "tela", client.userId, client.machineName, "Print da máquina solicitado.");
+      return renderScreen(client, shot.bytes, shot.type);
+    },
     addPicker(guildId) {
       return renderAddPicker(config.panelColor, emojis.pack(guildId));
     },

@@ -1,4 +1,4 @@
-import { ActionRowBuilder, AttachmentBuilder, ButtonStyle, LabelBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } from "discord.js";
+import { ActionRowBuilder, AttachmentBuilder, ButtonStyle, LabelBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } from "discord.js";
 import { PLAN_LABEL, formatStamp, planStatus, powerLabel, remainingLabel } from "../services/plans.js";
 import { headlineOf } from "../services/vm-size.js";
 import { CLIENT_ACCENT, attachmentGallery, container, heading, mark, press, separator, text } from "./ui.js";
@@ -33,6 +33,19 @@ function fallbackLines(client, now, emojis) {
     "Use os botões abaixo para controlar sua máquina.",
     "Instância Spot: se desligar inesperadamente, tente ligá-la novamente.",
   ].join("\n");
+}
+
+export function renderScreen(client, image, type = "image/jpeg") {
+  const name = type === "image/png" ? "tela.png" : "tela.jpg";
+  const payload = container(CLIENT_ACCENT, (root) => {
+    root.addTextDisplayComponents(text(`## Tela\n**IGNIX CLOUD**\n${client.clientName} · ${client.machineName}`));
+    root.addSeparatorComponents(separator());
+    root.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(
+      new MediaGalleryItemBuilder().setURL(`attachment://${name}`).setDescription("Tela da máquina"),
+    ));
+  });
+  payload.files = [new AttachmentBuilder(image, { name })];
+  return payload;
 }
 
 export function renderMissing(accent) {

@@ -14,13 +14,15 @@ if (-not $admin) {
 }
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $source = Join-Path $here "agent.ps1"
-if (-not (Test-Path $source)) {
-  Write-Host "Não encontrei agent.ps1 nesta pasta. Nada foi instalado."
+$capture = Join-Path $here "capture.ps1"
+if (-not (Test-Path $source) -or -not (Test-Path $capture)) {
+  Write-Host "Não encontrei agent.ps1 e capture.ps1 nesta pasta. Nada foi instalado."
   exit 1
 }
 $dest = "C:\ProgramData\IgnixCloudPC"
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 Copy-Item $source (Join-Path $dest "agent.ps1") -Force
+Copy-Item $capture (Join-Path $dest "capture.ps1") -Force
 if ($AgentSecret) {
   $runtime = [pscustomobject]@{
     AgentSecret = $AgentSecret
@@ -42,4 +44,10 @@ $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccou
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
 Register-ScheduledTask -TaskName "Ignix Cloud PC Agent" -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 Start-ScheduledTask -TaskName "Ignix Cloud PC Agent"
-Write-Host "Agente da IGNIX CLOUD instalado. Ele sobe com o Windows e reinicia se cair. A imagem ainda não deve levar segredo."
+$captureAction = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dest\capture.ps1`""
+$captureTrigger = New-ScheduledTaskTrigger -AtLogOn
+$users = (New-Object System.Security.Principal.SecurityIdentifier("S-1-5-32-545")).Translate([System.Security.Principal.NTAccount]).Value
+$capturePrincipal = New-ScheduledTaskPrincipal -GroupId $users -RunLevel Limited
+Register-ScheduledTask -TaskName "Ignix Cloud PC Capture" -Action $captureAction -Trigger $captureTrigger -Principal $capturePrincipal -Settings $settings -Force | Out-Null
+Write-Host "Agente da IGNIX CLOUD instalado. Ele sobe com o Windows e reinicia se cair. O print sobe no logon do usuário, porque a sessão do serviço não vê a área de trabalho."
+Write-Host "A imagem ainda não deve levar segredo."

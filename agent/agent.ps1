@@ -187,6 +187,37 @@ function Send-Json($response, [int]$status, $body) {
   $response.Close()
 }
 
+function Send-Bytes($response, [int]$status, [string]$type, [byte[]]$bytes) {
+  $response.StatusCode = $status
+  $response.ContentType = $type
+  $response.ContentLength64 = $bytes.Length
+  $response.OutputStream.Write($bytes, 0, $bytes.Length)
+  $response.Close()
+}
+
+function Request-Screenshot {
+  $id = [guid]::NewGuid().ToString("n")
+  $requestPath = Join-Path $root "screenshot.request"
+  $readyPath = Join-Path $root "screenshot.ready"
+  $imagePath = Join-Path $root "screenshot.jpg"
+  Remove-Item -Force -ErrorAction SilentlyContinue $readyPath, $imagePath
+  Set-Content -Path $requestPath -Value $id -Encoding ASCII
+  $deadline = [DateTime]::UtcNow.AddSeconds(8)
+  while ([DateTime]::UtcNow -lt $deadline) {
+    if ((Test-Path $readyPath) -and (Test-Path $imagePath)) {
+      $got = (Get-Content -Raw -Path $readyPath).Trim()
+      if ($got -eq $id) {
+        $bytes = [IO.File]::ReadAllBytes($imagePath)
+        Remove-Item -Force -ErrorAction SilentlyContinue $requestPath, $readyPath, $imagePath
+        return ,$bytes
+      }
+    }
+    Start-Sleep -Milliseconds 200
+  }
+  Remove-Item -Force -ErrorAction SilentlyContinue $requestPath
+  return $null
+}
+
 function Invoke-Sunshine([string]$path, $payload) {
   if (-not $script:config.SunshineUser -or -not $script:config.SunshinePassword) {
     Write-AgentLog ("Falha ao chamar o Sunshine em " + $path + ": credenciais ausentes.")
@@ -264,6 +295,12 @@ function Start-AgentListener {
       $path = $request.Url.AbsolutePath.TrimEnd("/")
       if ($request.HttpMethod -eq "GET" -and $path -eq "/health") {
         Send-Json $response 200 @{ ok = $true; result = "online" }
+        continue
+      }
+      if ($request.HttpMethod -eq "GET" -and $path -eq "/screenshot") {
+        $picture = Request-Screenshot
+        if (-not $picture -or $picture.Length -lt 32) { Send-Json $response 503 @{ ok = $false; error = "sem tela" } }
+        else { Send-Bytes $response 200 "image/jpeg" $picture }
         continue
       }
       $reader = New-Object IO.StreamReader($request.InputStream, [Text.Encoding]::UTF8)

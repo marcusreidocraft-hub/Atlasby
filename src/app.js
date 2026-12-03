@@ -18,7 +18,7 @@ export function createApp({ config, repo, infra, now = () => Date.now(), deliver
   const emojis = createEmojiBook(config, repo);
   const agent = sunshine ?? createSunshineAgent({ secret: config.agentSecret, port: config.agentPort });
   const clients = createClients({ config, repo, infra, audit, sealer, emojis, now, sunshine: agent });
-  const admin = createAdmin({ config, repo, audit, sealer, emojis, now, infra });
+  const admin = createAdmin({ config, repo, audit, sealer, emojis, now, infra, sunshine: agent });
   const provisioner = config.azure.configured ? createAzureProvisioner(config) : {
     async quota() { return { ok: false, error: "A Azure não está configurada." }; },
     async ip() { throw new Error("azure"); },

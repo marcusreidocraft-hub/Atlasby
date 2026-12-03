@@ -127,6 +127,13 @@ test("o agente novo não leva segredo na imagem e mantém o PIN antigo", () => {
   assert.match(agent, /\/api\/pin/);
   assert.match(agent, /\/unpair-all/);
   assert.match(agent, /\/health/);
+  assert.match(agent, /\/screenshot/);
+  assert.doesNotMatch(agent, /CopyFromScreen/);
+  const capture = fs.readFileSync(path.join(root, "agent/capture.ps1"), "utf8");
+  assert.match(capture, /CopyFromScreen/);
+  assert.match(install, /Ignix Cloud PC Capture/);
+  assert.match(install, /AtLogOn/);
+  assert.match(prepare, /screenshot\.jpg/);
   assert.match(agent, /userData/);
   assert.match(agent, /vmId/);
   assert.match(agent, /AtlasCloudPC/);

@@ -7,7 +7,9 @@ if (-not $admin) {
   exit 1
 }
 Stop-ScheduledTask -TaskName "Ignix Cloud PC Agent" -ErrorAction SilentlyContinue
+Stop-ScheduledTask -TaskName "Ignix Cloud PC Capture" -ErrorAction SilentlyContinue
 Unregister-ScheduledTask -TaskName "Ignix Cloud PC Agent" -Confirm:$false -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName "Ignix Cloud PC Capture" -Confirm:$false -ErrorAction SilentlyContinue
 netsh advfirewall firewall delete rule name="Ignix Cloud PC Agent" | Out-Null
 netsh http delete urlacl url="http://+:7474/" | Out-Null
 $dest = "C:\ProgramData\IgnixCloudPC"

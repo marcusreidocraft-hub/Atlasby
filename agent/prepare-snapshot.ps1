@@ -6,10 +6,14 @@ if (-not $admin) {
   exit 1
 }
 Stop-ScheduledTask -TaskName "Ignix Cloud PC Agent" -ErrorAction SilentlyContinue
+Stop-ScheduledTask -TaskName "Ignix Cloud PC Capture" -ErrorAction SilentlyContinue
 $paths = @(
   "C:\ProgramData\IgnixCloudPC\agent.config.json",
   "C:\ProgramData\IgnixCloudPC\registration.json",
   "C:\ProgramData\IgnixCloudPC\agent.log",
+  "C:\ProgramData\IgnixCloudPC\screenshot.request",
+  "C:\ProgramData\IgnixCloudPC\screenshot.ready",
+  "C:\ProgramData\IgnixCloudPC\screenshot.jpg",
   "C:\ProgramData\AtlasCloudPC\agent.config.json",
   "C:\ProgramData\AtlasCloudPC\agent.log"
 )

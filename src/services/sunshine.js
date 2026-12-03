@@ -1,5 +1,12 @@
 const IPV4 = /^(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 
+export function imageKind(bytes) {
+  if (!bytes || bytes.length < 8) return "";
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
+  return "";
+}
+
 export function publicIpv4(value) {
   const ip = String(value ?? "").trim();
   return IPV4.test(ip) ? ip : "";
@@ -49,6 +56,41 @@ export function createSunshineAgent({ secret = "", port = 7474, timeoutMs = 12_0
     },
     health(ip) {
       return call(ip, "/health", { method: "GET", timeout: healthTimeoutMs });
+    },
+    async screenshot(ip) {
+      const target = publicIpv4(ip);
+      if (!secret) return { ok: false, error: "unconfigured" };
+      if (!target) return { ok: false, error: "noip" };
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetchImpl(`http://${target}:${port}/screenshot`, {
+          method: "GET",
+          headers: { authorization: `Bearer ${secret}` },
+          signal: controller.signal,
+          redirect: "error",
+        });
+        const type = String(response.headers?.get?.("content-type") || "");
+        if (type.includes("image/")) {
+          const bytes = Buffer.from(await response.arrayBuffer());
+          const kind = imageKind(bytes);
+          if (!response.ok || !kind || bytes.length > 4_000_000) return { ok: false, error: "imagem" };
+          return { ok: true, bytes, type: kind };
+        }
+        let payload = null;
+        try {
+          payload = await response.json();
+        } catch {
+          payload = null;
+        }
+        if (payload?.error === "sem tela") return { ok: false, error: "noscreen" };
+        return { ok: false, error: "sunshine" };
+      } catch (error) {
+        if (error?.name === "AbortError" || error?.name === "TimeoutError") return { ok: false, error: "timeout" };
+        return { ok: false, error: "offline" };
+      } finally {
+        clearTimeout(timer);
+      }
     },
   };
 }

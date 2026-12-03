@@ -66,6 +66,11 @@ export async function routeCommand(interaction, app) {
     return;
   }
   await ack(interaction, false);
+  if (name === "tela") {
+    const user = interaction.options.getUser("usuario");
+    await present(interaction, await app.admin.screen(interaction.guildId, actor, user.id));
+    return;
+  }
   if (name === "assinatura") {
     await routeSubscriptionCommand(interaction, app);
     return;
