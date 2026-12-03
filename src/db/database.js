@@ -48,6 +48,7 @@ const SCHEMA = `
     guild_id TEXT PRIMARY KEY,
     support_url TEXT,
     log_channel_id TEXT,
+    alert_channel_id TEXT,
     emoji_json TEXT,
     support_role_id TEXT,
     ticket_category_id TEXT,
@@ -114,7 +115,7 @@ export function openDatabase(dataDir) {
   db.exec("PRAGMA journal_mode = WAL;");
   db.exec("PRAGMA busy_timeout = 5000;");
   db.exec(SCHEMA);
-  for (const [column, definition] of [["support_role_id", "TEXT"], ["ticket_category_id", "TEXT"], ["ticket_json", "TEXT"]]) {
+  for (const [column, definition] of [["support_role_id", "TEXT"], ["ticket_category_id", "TEXT"], ["ticket_json", "TEXT"], ["alert_channel_id", "TEXT"]]) {
     const columns = db.prepare("PRAGMA table_info(guild_settings)").all();
     if (!columns.some((item) => item.name === column)) db.exec(`ALTER TABLE guild_settings ADD COLUMN ${column} ${definition}`);
   }
@@ -151,12 +152,14 @@ export function openDatabase(dataDir) {
     count: db.prepare("SELECT COUNT(*) AS count FROM clients WHERE guild_id = ?"),
     log: db.prepare(`INSERT INTO action_logs (id, guild_id, actor_id, action, target_user_id, machine_name, detail, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
+    recentLogs: db.prepare("SELECT * FROM action_logs WHERE guild_id = ? AND target_user_id = ? ORDER BY created_at DESC LIMIT ?"),
     settings: db.prepare("SELECT * FROM guild_settings WHERE guild_id = ?"),
-    saveSettings: db.prepare(`INSERT INTO guild_settings (guild_id, support_url, log_channel_id, emoji_json, support_role_id, ticket_category_id, ticket_json, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    saveSettings: db.prepare(`INSERT INTO guild_settings (guild_id, support_url, log_channel_id, alert_channel_id, emoji_json, support_role_id, ticket_category_id, ticket_json, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(guild_id) DO UPDATE SET
         support_url = excluded.support_url,
         log_channel_id = excluded.log_channel_id,
+        alert_channel_id = excluded.alert_channel_id,
         emoji_json = excluded.emoji_json,
         support_role_id = excluded.support_role_id,
         ticket_category_id = excluded.ticket_category_id,
@@ -263,11 +266,20 @@ export function openDatabase(dataDir) {
     addLog(row) {
       statements.log.run(row.id, row.guildId, row.actorId, row.action, row.targetUserId ?? null, row.machineName ?? null, row.detail, row.now);
     },
+    recentLogs(guildId, userId, limit = 8) {
+      return statements.recentLogs.all(guildId, userId, limit).map((row) => ({
+        action: row.action,
+        detail: row.detail,
+        machineName: row.machine_name,
+        createdAt: Number(row.created_at),
+      }));
+    },
     getSettings(guildId) {
       const row = statements.settings.get(guildId);
       return {
         supportUrl: row?.support_url ?? "",
         logChannelId: row?.log_channel_id ?? "",
+        alertChannelId: row?.alert_channel_id ?? "",
         supportRoleId: row?.support_role_id ?? "",
         ticketCategoryId: row?.ticket_category_id ?? "",
         emoji: row?.emoji_json ? JSON.parse(row.emoji_json) : {},
@@ -276,7 +288,7 @@ export function openDatabase(dataDir) {
     },
     saveSettings(guildId, settings, now) {
       statements.saveSettings.run(
-        guildId, settings.supportUrl || null, settings.logChannelId || null, JSON.stringify(settings.emoji ?? {}),
+        guildId, settings.supportUrl || null, settings.logChannelId || null, settings.alertChannelId || null, JSON.stringify(settings.emoji ?? {}),
         settings.supportRoleId || null, settings.ticketCategoryId || null, JSON.stringify(settings.ticket ?? {}), now,
       );
     },

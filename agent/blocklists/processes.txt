@@ -1,4 +1,4 @@
-# Processos bloqueados pela IGNIX CLOUD. Nome do processo, sem .exe.
+# torrent
 qbittorrent
 utorrent
 utweb
@@ -15,6 +15,7 @@ picotorrent
 tixati
 biglybt
 webtorrent
+# pirataria de jogos
 hydralauncher
 goldberg
 smartsteamemu

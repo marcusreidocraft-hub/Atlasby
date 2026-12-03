@@ -20,6 +20,7 @@ import { PLAN_NAMES } from "./loja/products.js";
 import { attendanceOf } from "./loja/attendance.js";
 import { repairVmLinks } from "./services/vm-link.js";
 import { handleProtectedMention, ownerIdFromApplication } from "./mention/guard.js";
+import { alertChannelId, renderBlockAlert } from "./block/alert.js";
 import { routeResellerAutocomplete, routeResellerCommand } from "./reseller/router.js";
 
 async function publishBlock(client, app, event) {
@@ -34,13 +35,12 @@ async function publishBlock(client, app, event) {
   } catch {
     // A mensagem privada pode estar fechada.
   }
-  const settings = app.repo.getSettings(event.client.guildId);
-  const channelId = settings.logChannelId || app.config.adminLogChannelId;
+  const channelId = alertChannelId(app.repo.getSettings(event.client.guildId), app.config);
   if (!channelId) return;
   try {
-    await deliver(client, channelId, payload);
+    await deliver(client, channelId, renderBlockAlert(event));
   } catch {
-    // O canal de logs pode estar indisponível.
+    // O canal de alertas pode estar indisponível.
   }
 }
 

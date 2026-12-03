@@ -125,6 +125,7 @@ export function readConfig(env = {}) {
     agentSecret: text(env.AGENT_SECRET),
     agentPort: parseAgentPort(env.AGENT_PORT),
     blockAction: text(env.BLOCK_ACTION).toLowerCase() === "warn" ? "warn" : "shutdown",
+    alertChannelId: SNOWFLAKE.test(text(env.ALERT_CHANNEL_ID)) ? text(env.ALERT_CHANNEL_ID) : "",
     sunshineUser: text(env.SUNSHINE_USER),
     sunshinePassword: text(env.SUNSHINE_PASSWORD),
     serverPort: parsePort(env.SERVER_PORT),

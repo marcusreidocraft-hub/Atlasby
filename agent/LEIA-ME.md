@@ -67,6 +67,10 @@ Quando há uma tentativa, o agente mata o processo ou responde o site em `127.0.
 
 `BLOCK_ACTION=shutdown` é o padrão. `BLOCK_ACTION=warn` é o modo de teste: bloqueia e avisa, sem desligar. A URL do bot entra no userData da VM (`BotUrl`), junto com o segredo. Sem essa URL, o evento fica só no log local `events.log`.
 
+O aviso no Discord sai no canal de alertas. Um administrador define com `/configurar canal-alertas`. Se ninguém definir, vale `ALERT_CHANNEL_ID`. A mensagem traz o print, o cliente, a VM, o IP, a região, o tamanho, CPU, RAM, disco, GPU, sistema, hostname, tempo ligado, o que foi tentado, a categoria e se a VM foi desligada ou só avisada. Os botões Ligar de novo, Ver histórico e Banir cliente são só para administrador.
+
+O agente manda esses dados no mesmo aviso: uso de CPU, RAM total e em uso, disco, GPU, sistema, hostname, tempo ligado, caminho do processo e a categoria.
+
 Desconectar o RDP sem sair da conta não desliga o bloqueio. Ele sobe com o Windows, como SYSTEM.
 
 ## Porta no NSG

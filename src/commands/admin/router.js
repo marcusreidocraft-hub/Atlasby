@@ -190,6 +190,11 @@ export async function routeCommand(interaction, app) {
       await present(interaction, app.admin.updateSettings(interaction.guildId, actor, { logChannelId: channel.id }));
       return;
     }
+    if (sub === "canal-alertas") {
+      const channel = interaction.options.getChannel("canal");
+      await present(interaction, app.admin.updateSettings(interaction.guildId, actor, { alertChannelId: channel.id }));
+      return;
+    }
     if (sub === "horario") {
       await present(interaction, app.admin.updateSettings(interaction.guildId, actor, { ticket: { hours: interaction.options.getString("texto").trim() } }));
       return;
@@ -218,12 +223,45 @@ export async function routeCommand(interaction, app) {
 export async function routeAdminComponent(interaction, app) {
   if (await routeSubscriptionComponent(interaction, app)) return true;
   const id = interaction.customId ?? "";
-  if (!id.startsWith("atlas:admin:") && !id.startsWith("atlas:modal:add:") && !id.startsWith("atlas:modal:edit:") && !id.startsWith("atlas:attend:")) return false;
+  if (!id.startsWith("atlas:admin:") && !id.startsWith("atlas:modal:add:") && !id.startsWith("atlas:modal:edit:") && !id.startsWith("atlas:attend:") && !id.startsWith("atlas:alert:")) return false;
   const actor = actorFrom(interaction);
   const guildId = interaction.guildId;
   if (!app.admin.isAdmin(actor)) {
     await ack(interaction, false);
     await present(interaction, notice("Só um administrador do servidor, ou um cargo de ADMIN_ROLE_IDS, pode fazer isso.", app.config.panelColor));
+    return true;
+  }
+  const alert = /^atlas:alert:(on|history|ban):([0-9a-f-]{36})$/.exec(id);
+  if (alert) {
+    await ack(interaction, false);
+    if (alert[1] === "on") {
+      await present(interaction, await app.admin.powerOn(guildId, actor, alert[2]));
+      return true;
+    }
+    if (alert[1] === "history") {
+      await present(interaction, app.admin.history(guildId, actor, alert[2]));
+      return true;
+    }
+    const prepared = app.admin.prepareBan(guildId, actor, alert[2]);
+    if (!prepared.userId) {
+      await present(interaction, prepared.payload);
+      return true;
+    }
+    try {
+      await interaction.guild.members.ban(prepared.userId, { reason: "Uso proibido na Ignix Cloud PC" });
+    } catch {
+      await present(interaction, notice("Não consegui banir. Confira a permissão Banir membros.", app.config.panelColor));
+      return true;
+    }
+    await app.audit.record({
+      guildId,
+      actorId: actor.id,
+      action: "banir_cliente",
+      targetUserId: prepared.userId,
+      machineName: prepared.machineName,
+      detail: "Cliente banido depois de um alerta de uso proibido.",
+    }).catch(() => {});
+    await present(interaction, notice("Cliente banido do servidor.", app.config.panelColor));
     return true;
   }
   if (id.startsWith("atlas:attend:")) {

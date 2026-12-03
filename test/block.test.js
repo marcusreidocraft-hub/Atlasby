@@ -7,7 +7,9 @@ import { createApp } from "../src/app.js";
 import { createStoreHttp } from "../src/loja/http.js";
 import { readConfig } from "../src/config.js";
 import { openDatabase } from "../src/db/database.js";
-import { applyHostsBlock, blockAction, hostsBlockIntact, matchDomain, matchProcess, parseNameList, sniFromClientHello } from "../src/block/policy.js";
+import { alertChannelId, renderBlockAlert } from "../src/block/alert.js";
+import { adminCommands } from "../src/commands/admin/commands.js";
+import { applyHostsBlock, blockAction, categoryFor, hostsBlockIntact, matchDomain, matchProcess, parseNameList, sniFromClientHello } from "../src/block/policy.js";
 
 const GUILD = "100000000000000001";
 const CLIENT = "200000000000000001";
@@ -114,6 +116,9 @@ test("a lista bloqueia site e processo e o hosts é reaplicado", () => {
   assert.match(guard, /icacls/);
   assert.match(guard, /Stop-Process/);
   assert.match(guard, /\/agent\/v1\/violation/);
+  assert.match(guard, /cpuPercent/);
+  assert.match(guard, /ExecutablePath/);
+  assert.match(guard, /category/);
   assert.match(install, /S-1-5-32-545:\(OI\)\(CI\)RX/);
   assert.match(install, /Ignix Cloud PC Guard/);
 });
@@ -169,5 +174,50 @@ test("o aviso proibido desliga a VM e o modo de teste só avisa", async () => {
     assert.equal(response.status, 200);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("o alerta mostra a máquina, a categoria e os botões de admin", async () => {
+  assert.equal(categoryFor("www.pornhub.com", "dominio"), "porn");
+  assert.equal(categoryFor("1337x.to", "dominio"), "torrent");
+  assert.equal(categoryFor("fitgirl-repacks.site", "dominio"), "piracy");
+  assert.equal(categoryFor("qbittorrent", "processo"), "torrent");
+  assert.equal(categoryFor("hydralauncher", "processo"), "piracy");
+  assert.equal(adminCommands().find((command) => command.name === "configurar").options.some((option) => option.name === "canal-alertas"), true);
+  const env = world("shutdown");
+  try {
+    const actor = { id: "100000000000000009", guildId: GUILD, permissions: 8n, roleIds: [], owner: true };
+    env.app.admin.updateSettings(GUILD, actor, { alertChannelId: "100000000000000021" });
+    env.app.admin.updateSettings(GUILD, actor, { logChannelId: "100000000000000022" });
+    assert.equal(env.repo.getSettings(GUILD).alertChannelId, "100000000000000021");
+    assert.equal(alertChannelId(env.repo.getSettings(GUILD), env.app.config), "100000000000000021");
+    assert.equal(alertChannelId({ alertChannelId: "" }, { alertChannelId: "100000000000000033" }), "100000000000000033");
+    const shot = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+    const done = await env.app.blocks.receive(JSON.stringify({
+      type: "processo",
+      target: "qbittorrent",
+      path: "C:\\Program Files\\qBittorrent\\qbittorrent.exe",
+      category: "torrent",
+      at: "2026-12-03T19:22:00.000Z",
+      ip: IP,
+      machine: { cpu: "Xeon", cpuPercent: 81, ramTotalMb: 32768, ramUsedMb: 12000, diskTotalGb: 512, diskFreeGb: 200, gpu: "Tesla T4", os: "Windows 11", hostname: "mesa", uptimeSeconds: 90000, region: "brazilsouth", size: "Standard_NC4as_T4_v3" },
+    }), { authorization: "Bearer segredo-compartilhado" });
+    const view = renderBlockAlert({ ...done.events[0], image: shot });
+    const json = JSON.stringify(view);
+    assert.match(json, /<@200000000000000001>/);
+    assert.match(json, /brazilsouth/);
+    assert.match(json, /81%/);
+    assert.match(json, /torrent/);
+    assert.match(json, /qbittorrent\.exe/);
+    assert.match(json, /VM desligada/);
+    assert.match(json, /atlas:alert:on:/);
+    assert.match(json, /atlas:alert:history:/);
+    assert.match(json, /atlas:alert:ban:/);
+    assert.match(json, /Ligar de novo/);
+    assert.equal(view.files[0].name, "tela.jpg");
+    const history = env.app.admin.history(GUILD, actor, env.repo.getByOwner(GUILD, CLIENT).id);
+    assert.match(JSON.stringify(history), /bloqueio/);
+  } finally {
+    env.close();
   }
 });

@@ -448,6 +448,7 @@ export function createAdmin({ config, repo, audit, sealer, emojis, now, infra, s
       const next = {
         supportUrl: patch.supportUrl === undefined ? current.supportUrl : patch.supportUrl,
         logChannelId: patch.logChannelId === undefined ? current.logChannelId : patch.logChannelId,
+        alertChannelId: patch.alertChannelId === undefined ? current.alertChannelId : patch.alertChannelId,
         supportRoleId: patch.supportRoleId === undefined ? current.supportRoleId : patch.supportRoleId,
         ticketCategoryId: patch.ticketCategoryId === undefined ? current.ticketCategoryId : patch.ticketCategoryId,
         emoji: { ...current.emoji, ...(patch.emoji ?? {}) },
@@ -455,6 +456,40 @@ export function createAdmin({ config, repo, audit, sealer, emojis, now, infra, s
       };
       repo.saveSettings(guildId, next, now());
       return notice("Configuração salva para este servidor.", config.panelColor);
+    },
+    async powerOn(guildId, actor, clientId) {
+      const blocked = gate(actor);
+      if (blocked) return blocked;
+      const client = repo.getById(guildId, clientId);
+      if (!client) return notice("Este cliente não está neste servidor.", config.panelColor);
+      if (!client.infraId || !infra?.setPower) return notice("A Azure não está configurada. Nada foi ligado.", config.panelColor);
+      try {
+        const result = await infra.setPower(client.infraId, "ligada");
+        if (result?.mode !== "azure") return notice("A Azure não está configurada. Nada foi ligado.", config.panelColor);
+        repo.updatePower(client.id, "ligada", now());
+      } catch {
+        return notice("A Azure não ligou a máquina.", config.panelColor);
+      }
+      await logged(actor, "energia", client.userId, client.machineName, "Máquina ligada de novo depois de um alerta.");
+      return notice(`Ligando ${client.machineName}.`, config.panelColor);
+    },
+    history(guildId, actor, clientId) {
+      const blocked = gate(actor);
+      if (blocked) return blocked;
+      const client = repo.getById(guildId, clientId);
+      if (!client) return notice("Este cliente não está neste servidor.", config.panelColor);
+      const rows = repo.recentLogs(guildId, client.userId, 8);
+      const lines = rows.length
+        ? rows.map((row) => `• ${row.action}: ${row.detail}`)
+        : ["Nenhum registro ainda."];
+      return notice([`Histórico de ${client.clientName}`, ...lines].join("\n"), config.panelColor);
+    },
+    prepareBan(guildId, actor, clientId) {
+      const blocked = gate(actor);
+      if (blocked) return { payload: blocked };
+      const client = repo.getById(guildId, clientId);
+      if (!client) return { payload: notice("Este cliente não está neste servidor.", config.panelColor) };
+      return { userId: client.userId, machineName: client.machineName, client };
     },
     supportUrl(guildId) {
       return repo.getSettings(guildId).supportUrl || config.supportUrl || "";

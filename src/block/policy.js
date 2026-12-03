@@ -1,4 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 
 export const BLOCK_START = "# IGNIX CLOUD BLOCK START";
 export const BLOCK_END = "# IGNIX CLOUD BLOCK END";
@@ -27,6 +29,71 @@ export function matchDomain(host, domains) {
     if (blocked.has(candidate)) return candidate;
   }
   return "";
+}
+
+const CATEGORY_HEADERS = {
+  adulto: "porn",
+  porn: "porn",
+  "pornô": "porn",
+  porno: "porn",
+  torrent: "torrent",
+  pirataria: "piracy",
+  "pirataria de jogos": "piracy",
+  "jogo pirata": "piracy",
+  piracy: "piracy",
+};
+
+export function parseCategorizedList(text) {
+  let category = "";
+  const items = [];
+  for (const line of String(text || "").split(/\r?\n/)) {
+    const raw = line.trim();
+    if (!raw) continue;
+    if (raw.startsWith("#")) {
+      const label = raw.slice(1).trim().toLowerCase();
+      if (CATEGORY_HEADERS[label]) category = CATEGORY_HEADERS[label];
+      continue;
+    }
+    const name = raw.toLowerCase().replace(/\.$/, "").split(/\s+/)[0];
+    if (name) items.push({ name, category: category || "porn" });
+  }
+  return items;
+}
+
+let catalogCache = null;
+
+export function blockCatalog() {
+  if (catalogCache) return catalogCache;
+  const root = path.join(process.cwd(), "agent", "blocklists");
+  const read = (name) => {
+    try {
+      return fs.readFileSync(path.join(root, name), "utf8");
+    } catch {
+      return "";
+    }
+  };
+  catalogCache = {
+    domains: parseCategorizedList(read("domains.txt")),
+    processes: parseCategorizedList(read("processes.txt")),
+  };
+  return catalogCache;
+}
+
+export function categoryFor(target, type) {
+  const catalog = blockCatalog();
+  if (type === "processo") {
+    const found = matchProcess(target, catalog.processes.map((item) => item.name));
+    return catalog.processes.find((item) => item.name === found)?.category || "torrent";
+  }
+  const host = String(target || "").trim().toLowerCase();
+  const found = matchDomain(host, catalog.domains.map((item) => item.name));
+  return catalog.domains.find((item) => item.name === found)?.category || "porn";
+}
+
+export function categoryLabel(category) {
+  if (category === "torrent") return "torrent";
+  if (category === "piracy") return "jogo pirata";
+  return "pornô";
 }
 
 export function matchProcess(name, processes) {

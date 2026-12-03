@@ -73,7 +73,61 @@ function Read-Config {
   try { return Get-Content -Raw -Path $path | ConvertFrom-Json } catch { return $null }
 }
 
-function Send-Violation([string]$type, [string]$target) {
+function Get-Category([string]$kind, [string]$name) {
+  $file = if ($kind -eq "processo") { "processes.txt" } else { "domains.txt" }
+  $category = if ($kind -eq "processo") { "torrent" } else { "porn" }
+  $path = Join-Path $block $file
+  if (-not (Test-Path $path)) { return $category }
+  foreach ($line in Get-Content -Path $path) {
+    $trim = $line.Trim()
+    if ($trim.StartsWith("#")) {
+      $label = $trim.Substring(1).Trim().ToLower()
+      if ($label -eq "adulto" -or $label -eq "porn") { $category = "porn" }
+      elseif ($label -eq "torrent") { $category = "torrent" }
+      elseif ($label.StartsWith("pirat")) { $category = "piracy" }
+      continue
+    }
+    if ($trim.ToLower() -eq $name) { return $category }
+  }
+  return $category
+}
+
+function Get-MachineFacts {
+  $facts = @{ cpu = ""; cpuPercent = $null; ramTotalMb = $null; ramUsedMb = $null; diskTotalGb = $null; diskFreeGb = $null; gpu = ""; os = ""; hostname = $env:COMPUTERNAME; uptimeSeconds = $null; region = ""; size = "" }
+  try {
+    $os = Get-CimInstance Win32_OperatingSystem
+    $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+    $computer = Get-CimInstance Win32_ComputerSystem
+    $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
+    $gpu = Get-CimInstance Win32_VideoController | Select-Object -First 1
+    $facts.cpu = [string]$cpu.Name
+    $facts.cpuPercent = [int]$cpu.LoadPercentage
+    $total = [int64]$computer.TotalPhysicalMemory
+    $free = [int64]$os.FreePhysicalMemory * 1KB
+    $facts.ramTotalMb = [int]($total / 1MB)
+    $facts.ramUsedMb = [int](($total - $free) / 1MB)
+    $facts.diskTotalGb = [int]($disk.Size / 1GB)
+    $facts.diskFreeGb = [int]($disk.FreeSpace / 1GB)
+    $facts.gpu = [string]$gpu.Name
+    $facts.os = [string]$os.Caption
+    $facts.uptimeSeconds = [int]((Get-Date) - $os.LastBootUpTime).TotalSeconds
+  } catch {}
+  try {
+    $request = [System.Net.HttpWebRequest]::Create("http://169.254.169.254/metadata/instance/compute?api-version=2021-02-01")
+    $request.Headers.Add("Metadata", "true")
+    $request.Timeout = 1500
+    $response = $request.GetResponse()
+    $reader = New-Object IO.StreamReader($response.GetResponseStream())
+    $cloud = $reader.ReadToEnd() | ConvertFrom-Json
+    $reader.Close()
+    $response.Close()
+    $facts.region = [string]$cloud.location
+    $facts.size = [string]$cloud.vmSize
+  } catch {}
+  return $facts
+}
+
+function Send-Violation([string]$type, [string]$target, [string]$pathName = "", [string]$category = "") {
   $key = $type + ":" + $target
   $now = [DateTime]::UtcNow
   if ($cooldown.ContainsKey($key) -and $now - $cooldown[$key] -lt [TimeSpan]::FromMinutes(2)) { return }
@@ -81,7 +135,16 @@ function Send-Violation([string]$type, [string]$target) {
   Write-GuardLog ($type + " " + $target)
   $config = Read-Config
   if (-not $config -or -not $config.BotUrl -or -not $config.AgentSecret) { return }
-  $payload = @{ type = $type; target = $target; at = $now.ToString("yyyy-MM-ddTHH:mm:ssZ"); vmName = $env:COMPUTERNAME }
+  if (-not $category) { $category = Get-Category $type $target }
+  $payload = @{
+    type = $type
+    target = $target
+    path = $pathName
+    category = $category
+    at = $now.ToString("yyyy-MM-ddTHH:mm:ssZ")
+    vmName = $env:COMPUTERNAME
+    machine = Get-MachineFacts
+  }
   $image = Join-Path $root "screenshot.jpg"
   $request = Join-Path $root "screenshot.request"
   $ready = Join-Path $root "screenshot.ready"
@@ -114,8 +177,13 @@ function Stop-Forbidden($processes) {
     if (-not $name) { continue }
     $base = $name.ToLower()
     if ($set.ContainsKey($base)) {
+      $pathName = ""
+      try {
+        $row = Get-CimInstance Win32_Process -Filter ("ProcessId=" + $proc.Id)
+        $pathName = [string]$row.ExecutablePath
+      } catch {}
       Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-      Send-Violation "processo" $base
+      Send-Violation "processo" $base $pathName (Get-Category "processo" $base)
     }
   }
 }
