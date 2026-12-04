@@ -11,7 +11,7 @@ import { createMachine } from "./create.js";
 import { autoThroughput, validateDataDisk } from "./limits.js";
 import { defaultMachineName, sizeById, validMachineName } from "./payload.js";
 import { atlasNsgRules, chooseNsgs, samePlace } from "./nsg.js";
-import { nameModal, renderDiskStep, renderFailure, renderGbStep, renderHold, renderImageStep, renderIopsStep, renderMemberStep, renderNameStep, renderNsgStep, renderProgress, renderReady, renderReview, renderSizeStep, renderSpotStep, renderThroughputStep, renderZoneStep, WIZARD_DEFAULTS } from "./panel.js";
+import { diskValueModal, nameModal, renderDiskStep, renderFailure, renderGbStep, renderHold, renderImageStep, renderIopsStep, renderMemberStep, renderNameStep, renderNsgStep, renderProgress, renderReady, renderReview, renderSizeStep, renderSpotStep, renderThroughputStep, renderZoneStep, WIZARD_DEFAULTS } from "./panel.js";
 
 const DRAFT_MS = 30 * 60 * 1000;
 
@@ -60,16 +60,17 @@ export async function routeMachineCommand(interaction, app, actor) {
 export async function routeMachineComponent(interaction, app) {
   const id = interaction.customId ?? "";
   const modal = /^atlas:modal:maquina:([0-9a-f-]{36})$/.exec(id);
+  const diskModal = /^atlas:modal:maquina:(gb|iops|flow):([0-9a-f-]{36})$/.exec(id);
   const step = /^atlas:maquina:(user|size|spot|disk|gb|iops|flow|zone|nsg|image|auto|name|go|no):([0-9a-f-]{36})$/.exec(id);
   const move = /^atlas:maquina:(ok|back):([a-z]+):([0-9a-f-]{36})$/.exec(id);
-  if (!modal && !step && !move) return false;
+  if (!modal && !diskModal && !step && !move) return false;
   const actor = actorFrom(interaction);
   if (!isAdmin(actor, app.config)) {
     if (!interaction.deferred && !interaction.replied) await interaction.deferReply({ flags: V2_EPHEMERAL });
     await present(interaction, notice("Só um administrador do servidor, ou um cargo de ADMIN_ROLE_IDS, pode fazer isso.", app.config.panelColor));
     return true;
   }
-  const draftId = modal?.[1] || step?.[2] || move?.[3];
+  const draftId = diskModal?.[2] || modal?.[1] || step?.[2] || move?.[3];
   const draft = load(app.repo, draftId, interaction.guildId, actor.id, Date.now());
   if (!draft) {
     if (step?.[1] === "name") {
@@ -84,6 +85,11 @@ export async function routeMachineComponent(interaction, app) {
     await interaction.showModal(nameModal(draft.id));
     return true;
   }
+  if (["gb", "iops", "flow"].includes(step?.[1]) && interaction.values?.[0] === "custom") {
+    await interaction.showModal(diskValueModal(draft.id, step[1], diskSuggestion(draft, step[1])));
+    return true;
+  }
+  if (diskModal) return submitDiskValue(interaction, app, draft, diskModal[1]);
   if (modal) return submitName(interaction, app, draft);
   if (!interaction.deferred && !interaction.replied) await interaction.deferUpdate();
   draft.expiresAt = Date.now() + DRAFT_MS;
@@ -176,31 +182,52 @@ function applyDisk(interaction, app, draft, value) {
   return show(interaction, renderGbStep(draft.payload, app.config.panelColor));
 }
 
+function wholeNumber(raw) {
+  const text = String(raw ?? "").trim();
+  if (!/^\d+$/.test(text)) return Number.NaN;
+  return Number(text);
+}
+
+function diskSuggestion(draft, field) {
+  if (field === "gb") return suggestedDataGb(specsFromSize(sizeById(draft.payload.sizeId)?.size).vcpus);
+  if (field === "iops") return Number(WIZARD_DEFAULTS.iops);
+  return autoThroughput(draft.payload.iops || Number(WIZARD_DEFAULTS.iops));
+}
+
 function applyGb(interaction, app, draft, raw) {
-  const gb = Number(raw);
+  const gb = wholeNumber(raw);
   const check = validateDataDisk({ gb, iops: 3000, throughput: 125 });
-  if (!check.ok) return show(interaction, renderGbStep(draft.payload, app.config.panelColor));
-  draft.payload = { ...draft.payload, dataGb: gb };
+  if (!check.ok) return show(interaction, notice(check.error, app.config.panelColor));
+  draft.payload = { ...draft.payload, dataGb: check.value.gb };
   keep(app.repo, draft);
   return show(interaction, renderIopsStep(draft.payload, app.config.panelColor));
 }
 
 function applyIops(interaction, app, draft, raw) {
-  const iops = Number(raw);
+  const iops = wholeNumber(raw);
   const check = validateDataDisk({ gb: draft.payload.dataGb, iops, throughput: 125 });
-  if (!check.ok) return show(interaction, renderIopsStep(draft.payload, app.config.panelColor));
-  draft.payload = { ...draft.payload, iops };
+  if (!check.ok) return show(interaction, notice(check.error, app.config.panelColor));
+  draft.payload = { ...draft.payload, iops: check.value.iops };
   keep(app.repo, draft);
   return show(interaction, renderThroughputStep(draft.payload, app.config.panelColor));
 }
 
 function applyFlow(interaction, app, draft, mode) {
-  const throughput = mode === "auto" ? autoThroughput(draft.payload.iops) : mode === "base" ? 125 : 0;
+  const throughput = mode === "auto" ? autoThroughput(draft.payload.iops) : mode === "base" ? 125 : wholeNumber(mode);
   const check = validateDataDisk({ gb: draft.payload.dataGb, iops: draft.payload.iops, throughput });
-  if (!check.ok) return show(interaction, renderThroughputStep(draft.payload, app.config.panelColor));
-  draft.payload = { ...draft.payload, throughput, throughputAuto: mode === "auto" };
+  if (!check.ok) return show(interaction, notice(check.error, app.config.panelColor));
+  draft.payload = { ...draft.payload, throughput: check.value.throughput, throughputAuto: mode === "auto" };
   keep(app.repo, draft);
   return show(interaction, renderZoneStep(draft.payload, app.config.panelColor, app.config.azure.zone));
+}
+
+async function submitDiskValue(interaction, app, draft, field) {
+  const id = field === "flow" ? "mbs" : field;
+  const raw = interaction.fields.getTextInputValue(id);
+  await interaction.deferReply({ flags: V2_EPHEMERAL });
+  if (field === "gb") return applyGb(interaction, app, draft, raw);
+  if (field === "iops") return applyIops(interaction, app, draft, raw);
+  return applyFlow(interaction, app, draft, raw);
 }
 
 function applyZone(interaction, app, draft, zone) {

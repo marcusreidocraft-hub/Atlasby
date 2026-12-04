@@ -16,7 +16,7 @@ import { autoThroughput, maxIopsForSize, maxThroughputForIops, validateDataDisk,
 import { buildMachinePayload, defaultMachineName, sizeById, validMachineName } from "../src/maquina/payload.js";
 import { routeMachineComponent } from "../src/maquina/router.js";
 import { inspectModal } from "../src/panels/admin.js";
-import { nameModal, renderDiskStep, renderFailure, renderGbStep, renderImageStep, renderIopsStep, renderNameStep, renderNsgStep, renderReview, renderSizeStep, renderSpotStep, renderThroughputStep, renderZoneStep } from "../src/maquina/panel.js";
+import { diskValueModal, nameModal, renderDiskStep, renderFailure, renderGbStep, renderImageStep, renderIopsStep, renderNameStep, renderNsgStep, renderReview, renderSizeStep, renderSpotStep, renderThroughputStep, renderZoneStep } from "../src/maquina/panel.js";
 
 test("disco v2 respeita IOPS, taxa e tamanho", () => {
   assert.equal(maxIopsForSize(4), 3000);
@@ -27,7 +27,12 @@ test("disco v2 respeita IOPS, taxa e tamanho", () => {
   assert.equal(maxThroughputForIops(16000), 1200);
   assert.equal(autoThroughput(3000), 750);
   assert.equal(validateDataDisk({ gb: 128, iops: 3000, throughput: 125 }).ok, true);
-  assert.match(validateDataDisk({ gb: 64, iops: 3000, throughput: 125 }).error, /2560/);
+  assert.equal(validateDataDisk({ gb: 64, iops: 4500, throughput: 200 }).ok, true);
+  assert.equal(validateDataDisk({ gb: 1, iops: 3000, throughput: 125 }).ok, true);
+  assert.equal(validateDataDisk({ gb: 65536, iops: 80000, throughput: 1200 }).ok, true);
+  assert.match(validateDataDisk({ gb: 0, iops: 3000, throughput: 125 }).error, /65536/);
+  assert.match(validateDataDisk({ gb: 65537, iops: 3000, throughput: 125 }).error, /1 e 65536/);
+  assert.match(validateDataDisk({ gb: 128, iops: 2000, throughput: 125 }).error, /3000/);
   assert.equal(validateDataDisk({ gb: 2560, iops: 3000, throughput: 125 }).ok, true);
   assert.match(validateDataDisk({ gb: 128, iops: 70000, throughput: 125 }).error, /64000/);
   assert.match(validateDataDisk({ gb: 512, iops: 3000, throughput: 800 }).error, /750/);
@@ -37,6 +42,13 @@ test("disco v2 respeita IOPS, taxa e tamanho", () => {
   assert.equal(validMachineName(defaultMachineName("João")), true);
   assert.equal(validMachineName("1atlas"), false);
   assert.equal(inspectModal(nameModal("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")).length, 0);
+  assert.equal(inspectModal(diskValueModal("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "gb", 512)).length, 0);
+  assert.equal(inspectModal(diskValueModal("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "flow", 750)).length, 0);
+  assert.match(JSON.stringify(renderGbStep({ id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", sizeId: "t4-4" }, 0x5865f2)), /Personalizado/);
+  assert.match(JSON.stringify(renderIopsStep({ id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", iops: 3000 }, 0x5865f2)), /Personalizado/);
+  const flow = JSON.stringify(renderThroughputStep({ id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", iops: 3000 }, 0x5865f2));
+  assert.match(flow, /Personalizado/);
+  assert.match(flow, /750 MB\/s/);
   assert.match(azureErrorText({ code: "AuthorizationFailed" }), /O aplicativo não tem permissão/);
   assert.match(azureErrorText(new Error("SkuNotAvailable for spot")), /capacidade Spot/);
   assert.match(azureErrorText(new Error("PremiumV2 is not supported in this region")), /SSD v2/);
@@ -283,6 +295,39 @@ test("continuar aceita a sugestão e a única imagem não trava o menu", async (
   assert.equal(data.throughput, 125);
   assert.equal(data.zone, "2");
   assert.equal(data.imageSkipped, true);
+
+  const typed = {
+    customId: `atlas:modal:maquina:gb:${dataId}`,
+    guildId,
+    user: { id: actorId },
+    member: { permissions: { bitfield: 8n }, roles: { cache: new Map() } },
+    guild: { ownerId: actorId },
+    deferred: false,
+    replied: false,
+    fields: { getTextInputValue: () => "640" },
+    async deferReply() { this.deferred = true; },
+    async editReply(body) { this.last = body; },
+    async reply(body) { this.replied = true; this.last = body; },
+  };
+  assert.equal(await routeMachineComponent(typed, app), true);
+  assert.equal(repo.getDraft(dataId).payload.dataGb, 640);
+  assert.match(JSON.stringify(typed.last), /IOPS/);
+  typed.customId = `atlas:modal:maquina:iops:${dataId}`;
+  typed.fields = { getTextInputValue: () => "90000" };
+  typed.deferred = false;
+  await routeMachineComponent(typed, app);
+  assert.match(JSON.stringify(typed.last), /3000/);
+  assert.equal(repo.getDraft(dataId).payload.iops, 3000);
+  typed.fields = { getTextInputValue: () => "4000" };
+  typed.deferred = false;
+  await routeMachineComponent(typed, app);
+  assert.equal(repo.getDraft(dataId).payload.iops, 4000);
+  typed.customId = `atlas:modal:maquina:flow:${dataId}`;
+  typed.fields = { getTextInputValue: () => "200" };
+  typed.deferred = false;
+  await routeMachineComponent(typed, app);
+  assert.equal(repo.getDraft(dataId).payload.throughput, 200);
+  assert.match(JSON.stringify(renderReview(repo.getDraft(dataId).payload, 1, { location: "brazilsouth", image: "Atlas2.0", version: "2.0.0", expires: 1 })), /640 GB SSD v2 · 4000 IOPS · 200 MB\/s/);
 
   versions = ["1.0.0", "2.0.0"];
   const imageId = "cccccccc-cccc-cccc-cccc-cccccccccccc";

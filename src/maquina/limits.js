@@ -2,6 +2,8 @@ export const DATA_SIZES = Object.freeze([128, 256, 512, 1024, 2048, 2560]);
 export const IOPS_CHOICES = Object.freeze([3000, 5000, 8000, 12000, 16000]);
 export const BASE_IOPS = 3000;
 export const BASE_THROUGHPUT = 125;
+export const MIN_GB = 1;
+export const MAX_GB = 65536;
 export const MAX_IOPS = 80000;
 export const MAX_THROUGHPUT = 1200;
 
@@ -14,7 +16,7 @@ export function maxIopsForSize(gb) {
 export function maxThroughputForIops(iops) {
   const ops = Number(iops);
   if (!Number.isInteger(ops) || ops <= 0) return BASE_THROUGHPUT;
-  return Math.min(MAX_THROUGHPUT, ops / 4);
+  return Math.min(MAX_THROUGHPUT, Math.floor(ops / 4));
 }
 
 export function autoThroughput(iops) {
@@ -25,14 +27,16 @@ export function validateDataDisk({ gb, iops, throughput }) {
   const size = Number(gb);
   const ops = Number(iops);
   const speed = Number(throughput);
-  if (!DATA_SIZES.includes(size)) return { ok: false, error: "Escolha um disco de 128, 256, 512, 1024, 2048 ou 2560 GB." };
+  if (!Number.isInteger(size) || size < MIN_GB || size > MAX_GB) {
+    return { ok: false, error: `O tamanho do SSD v2 fica entre ${MIN_GB} e ${MAX_GB} GB.` };
+  }
   const iopsCap = maxIopsForSize(size);
   if (!Number.isInteger(ops) || ops < BASE_IOPS || ops > iopsCap) {
     return { ok: false, error: `O IOPS deste disco fica entre ${BASE_IOPS} e ${iopsCap}.` };
   }
   const speedCap = maxThroughputForIops(ops);
   if (!Number.isInteger(speed) || speed < BASE_THROUGHPUT || speed > speedCap) {
-    return { ok: false, error: `A taxa deste IOPS fica entre ${BASE_THROUGHPUT} e ${speedCap} MB/s.` };
+    return { ok: false, error: `A velocidade deste IOPS fica entre ${BASE_THROUGHPUT} e ${speedCap} MB/s.` };
   }
   return { ok: true, value: { gb: size, iops: ops, throughput: speed } };
 }

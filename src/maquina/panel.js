@@ -108,28 +108,35 @@ export function renderGbStep(draft, accent) {
   const suggested = suggestedDataGb(specsFromSize(sizeById(draft.sizeId)?.size).vcpus);
   const suggestion = suggested === 2560 ? "2,5 TB" : `${suggested} GB`;
   return shell(accent, ["## Disco de dados", "Tamanho do Premium SSD v2.", `Sugestão: ${suggestion}`], [
-    select(`atlas:maquina:gb:${draft.id}`, "Gigabytes", DATA_SIZES.map((gb) => ({
-      label: gb === 2560 ? "2,5 TB" : `${gb} GB`,
-      value: String(gb),
-      description: gb === 2560 ? "2560 GiB" : undefined,
-    }))),
+    select(`atlas:maquina:gb:${draft.id}`, "Gigabytes", [
+      ...DATA_SIZES.map((gb) => ({
+        label: gb === 2560 ? "2,5 TB" : `${gb} GB`,
+        value: String(gb),
+        description: gb === 2560 ? "2560 GiB" : undefined,
+      })),
+      { label: "Personalizado", value: "custom", description: "Digitar os GB" },
+    ]),
     move(draft.id, "gb"),
   ]);
 }
 
 export function renderIopsStep(draft, accent) {
   return shell(accent, ["## IOPS", "3000 já vem no preço base do SSD v2.", "Sugestão: 3000"], [
-    select(`atlas:maquina:iops:${draft.id}`, "IOPS", IOPS_CHOICES.map((iops) => ({ label: String(iops), value: String(iops), description: iops === 3000 ? "Base" : "Acima da base" }))),
+    select(`atlas:maquina:iops:${draft.id}`, "IOPS", [
+      ...IOPS_CHOICES.map((iops) => ({ label: String(iops), value: String(iops), description: iops === 3000 ? "Base" : "Acima da base" })),
+      { label: "Personalizado", value: "custom", description: "Digitar o IOPS" },
+    ]),
     move(draft.id, "iops"),
   ]);
 }
 
 export function renderThroughputStep(draft, accent) {
   const auto = autoThroughput(draft.iops);
-  return shell(accent, ["## Taxa de transferência", `Automático para ${draft.iops} IOPS: ${auto} MB/s.`, "Sugestão: 125 MB/s"], [
+  return shell(accent, ["## Taxa de transferência", `Automático para ${draft.iops} IOPS: ${auto} MB/s.`, `Sugestão: ${auto} MB/s`], [
     select(`atlas:maquina:flow:${draft.id}`, "Throughput", [
       { label: "125 MB/s", value: "base", description: "Base incluída" },
       { label: `Automático · ${auto} MB/s`, value: "auto", description: "Proporcional ao IOPS" },
+      { label: "Personalizado", value: "custom", description: "Digitar os MB/s" },
     ]),
     move(draft.id, "flow"),
   ]);
@@ -188,6 +195,21 @@ export function renderNameStep(draft, accent) {
       press(`atlas:maquina:back:name:${draft.id}`, "Voltar", ButtonStyle.Secondary),
     ),
   ]);
+}
+
+export function diskValueModal(draftId, field, suggestion) {
+  const forms = {
+    gb: { title: "Tamanho do SSD v2", label: "Gigabytes", description: "De 1 a 65536 GB.", id: "gb" },
+    iops: { title: "IOPS do SSD v2", label: "IOPS", description: "De 3000 até o limite do disco.", id: "iops" },
+    flow: { title: "Velocidade do SSD v2", label: "MB/s", description: "De 125 até o limite do IOPS.", id: "mbs" },
+  };
+  const form = forms[field];
+  const input = new TextInputBuilder().setCustomId(form.id).setStyle(TextInputStyle.Short).setRequired(true).setMinLength(1).setMaxLength(6).setPlaceholder(String(suggestion));
+  if (field === "flow") input.setValue(String(suggestion));
+  return new ModalBuilder()
+    .setCustomId(`atlas:modal:maquina:${field}:${draftId}`)
+    .setTitle(form.title)
+    .addLabelComponents(new LabelBuilder().setLabel(form.label).setDescription(form.description).setTextInputComponent(input));
 }
 
 export function nameModal(draftId) {
