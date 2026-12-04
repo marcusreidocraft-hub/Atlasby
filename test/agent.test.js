@@ -72,6 +72,7 @@ test("o userData leva a config da VM e a imagem do agente continua vazia", async
   assert.match(auto, /AutoAdminLogon/);
   assert.match(auto, /ForceAutoLogon/);
   assert.doesNotMatch(auto, /Set-ItemProperty[^\n]*DefaultPassword/);
+  assert.doesNotMatch(auto, /New-Item -Path \$winlogon -Force/);
   assert.doesNotMatch(auto, /LockWorkStation/);
   assert.match(running, /Watch-ConsoleLogon/);
   assert.match(running, /shutdown\.exe/);

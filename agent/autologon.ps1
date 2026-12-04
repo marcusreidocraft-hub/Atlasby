@@ -100,7 +100,6 @@ function Enable-IgnixAutologon([string]$user, [string]$password) {
   Enable-IgnixLsa | Out-Null
   [IgnixLsa.Vault]::Save("DefaultPassword", [string]$password)
   $winlogon = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
-  New-Item -Path $winlogon -Force | Out-Null
   Set-ItemProperty -Path $winlogon -Name AutoAdminLogon -Value "1" -Type String
   Set-ItemProperty -Path $winlogon -Name DefaultUserName -Value $account -Type String
   Set-ItemProperty -Path $winlogon -Name DefaultDomainName -Value $env:COMPUTERNAME -Type String
