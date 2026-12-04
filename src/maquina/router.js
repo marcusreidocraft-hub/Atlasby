@@ -7,6 +7,7 @@ import { diskLabel, machineLinks, renderMachineNotice, sendMachineNotice } from 
 import { notice, V2_EPHEMERAL } from "../panels/ui.js";
 import { formatDate, PLAN_LABEL } from "../services/plans.js";
 import { isAdmin } from "../services/admin.js";
+import { machineOccupied, writeClient } from "../clients/occupied.js";
 import { createMachine } from "./create.js";
 import { autoThroughput, validateDataDisk } from "./limits.js";
 import { defaultMachineName, sizeById, validMachineName } from "./payload.js";
@@ -151,7 +152,7 @@ function pickUser(interaction, app, draft) {
   const user = interaction.users?.first?.() || interaction.users?.[0];
   const userId = user?.id || interaction.values?.[0];
   if (!userId) return show(interaction, notice("Escolha um membro.", app.config.panelColor));
-  if (app.repo.getByOwner(interaction.guildId, userId)) {
+  if (machineOccupied(app.repo.getByOwner(interaction.guildId, userId))) {
     return show(interaction, notice("Este membro já tem máquina. Edite o cadastro ou remova o cliente antes.", app.config.panelColor));
   }
   draft.payload = { ...draft.payload, userId, username: user?.username || "user" };
@@ -367,7 +368,8 @@ async function launch(interaction, app, actor, draft) {
   if (!app.repo.consumeConfirmation(confirmation.id, Date.now())) {
     return show(interaction, notice("A confirmação expirou ou já foi usada.", app.config.panelColor));
   }
-  if (app.repo.getByOwner(interaction.guildId, draft.payload.userId)) {
+  const current = app.repo.getByOwner(interaction.guildId, draft.payload.userId);
+  if (machineOccupied(current)) {
     return show(interaction, notice("Este membro já tem máquina. Nada foi criado.", app.config.panelColor));
   }
   const azure = app.config.azure;
@@ -435,11 +437,16 @@ async function launch(interaction, app, actor, draft) {
     now: Date.now(),
   });
   try {
-    app.repo.insertClient(row);
+    writeClient(app.repo, row, current);
   } catch {
-    await app.provisioner.cleanup?.({ ...result.state, vmCreated: true }).catch(() => {});
-    await show(interaction, renderFailure("Este membro já tem máquina. A VM criada foi removida.", app.config.panelColor, [], draft.id));
-    return true;
+    const again = app.repo.getByOwner(interaction.guildId, draft.payload.userId);
+    if (again && !machineOccupied(again)) {
+      writeClient(app.repo, row, again);
+    } else {
+      await app.provisioner.cleanup?.({ ...result.state, vmCreated: true }).catch(() => {});
+      await show(interaction, renderFailure("Este membro já tem máquina. A VM criada foi removida.", app.config.panelColor, [], draft.id));
+      return true;
+    }
   }
   app.repo.deleteDraft(draft.id);
   await show(interaction, renderReady({ machineName: draft.payload.machineName, publicIp: result.state.publicIp, accent: app.config.panelColor }));

@@ -189,6 +189,10 @@ export async function routeCommand(interaction, app) {
       await present(interaction, app.unlink.ask(interaction.guildId, actor, app.admin.isAdmin(actor)));
       return;
     }
+    if (sub === "limpar-clientes") {
+      await present(interaction, app.wipe.ask(interaction.guildId, actor, app.admin.isAdmin(actor)));
+      return;
+    }
     if (sub === "horario") {
       await present(interaction, app.admin.updateSettings(interaction.guildId, actor, { ticket: { hours: interaction.options.getString("texto").trim() } }));
       return;
@@ -233,6 +237,19 @@ export async function routeAdminComponent(interaction, app) {
       return true;
     }
     await present(interaction, await app.unlink.confirm(guildId, actor, clearMachines[2], async (channelId, messageId) => {
+      const channel = await interaction.client.channels.fetch(channelId);
+      await channel.messages.delete(messageId);
+    }));
+    return true;
+  }
+  const clearClients = /^atlas:admin:clients:(yes|no):([0-9a-f-]{36})$/.exec(id);
+  if (clearClients) {
+    await ack(interaction, false);
+    if (clearClients[1] === "no") {
+      await present(interaction, app.wipe.cancel(guildId, actor, clearClients[2]));
+      return true;
+    }
+    await present(interaction, await app.wipe.confirm(guildId, actor, clearClients[2], async (channelId, messageId) => {
       const channel = await interaction.client.channels.fetch(channelId);
       await channel.messages.delete(messageId);
     }));

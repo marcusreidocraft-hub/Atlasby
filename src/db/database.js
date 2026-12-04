@@ -155,6 +155,7 @@ export function openDatabase(dataDir) {
     pinHash: db.prepare("UPDATE clients SET pin_hash = ?, updated_at = ? WHERE id = ?"),
     touch: db.prepare("UPDATE clients SET last_query_at = ?, updated_at = ? WHERE id = ?"),
     remove: db.prepare("DELETE FROM clients WHERE guild_id = ? AND user_id = ?"),
+    removeGuildClients: db.prepare("DELETE FROM clients WHERE guild_id = ?"),
     search: db.prepare(`SELECT * FROM clients WHERE guild_id = ? AND (
       client_name LIKE ? OR machine_name LIKE ? OR user_id LIKE ? OR IFNULL(public_ip, '') LIKE ?
     ) ORDER BY client_name LIMIT 10`),
@@ -163,6 +164,7 @@ export function openDatabase(dataDir) {
     log: db.prepare(`INSERT INTO action_logs (id, guild_id, actor_id, action, target_user_id, machine_name, detail, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
     recentLogs: db.prepare("SELECT * FROM action_logs WHERE guild_id = ? AND target_user_id = ? ORDER BY created_at DESC LIMIT ?"),
+    recentActions: db.prepare("SELECT * FROM action_logs WHERE guild_id = ? ORDER BY created_at DESC LIMIT ?"),
     settings: db.prepare("SELECT * FROM guild_settings WHERE guild_id = ?"),
     saveSettings: db.prepare(`INSERT INTO guild_settings (guild_id, support_url, log_channel_id, alert_channel_id, monitor_channel_id, monitor_enabled, emoji_json, support_role_id, ticket_category_id, ticket_json, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -285,6 +287,9 @@ export function openDatabase(dataDir) {
     removeClient(guildId, userId) {
       return statements.remove.run(guildId, userId).changes;
     },
+    removeClients(guildId) {
+      return statements.removeGuildClients.run(guildId).changes;
+    },
     searchClients(guildId, term) {
       const like = `%${term.replace(/[\\%_]/g, "")}%`;
       return statements.search.all(guildId, like, like, like, like).map(mapClient);
@@ -325,6 +330,14 @@ export function openDatabase(dataDir) {
         action: row.action,
         detail: row.detail,
         machineName: row.machine_name,
+        createdAt: Number(row.created_at),
+      }));
+    },
+    recentActions(guildId, limit = 20) {
+      return statements.recentActions.all(guildId, limit).map((row) => ({
+        action: row.action,
+        detail: row.detail,
+        targetUserId: row.target_user_id,
         createdAt: Number(row.created_at),
       }));
     },

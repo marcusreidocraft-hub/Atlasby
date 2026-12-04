@@ -9,6 +9,7 @@ import { buildInventory } from "./vm-inventory.js";
 import { validateAccess, validateIdentity, validateSchedule, validateSpecs } from "./fields.js";
 import { specsFromSize } from "./vm-size.js";
 import { expiryFrom, formatDate, startOfToday } from "./plans.js";
+import { machineOccupied, writeClient } from "../clients/occupied.js";
 
 const PAGE = 5;
 const DRAFT_MS = 30 * 60 * 1000;
@@ -56,9 +57,9 @@ export function createAdmin({ config, repo, audit, sealer, emojis, now, infra })
       return renderAddPicker(config.panelColor, emojis.pack(guildId));
     },
     beginModal(kind, guildId, userId) {
-      const current = kind === "edit" ? repo.getByOwner(guildId, userId) : null;
+      const current = repo.getByOwner(guildId, userId);
       if (kind === "edit" && !current) return { error: notice("Este membro não tem máquina cadastrada.", config.panelColor) };
-      if (kind === "add" && repo.getByOwner(guildId, userId)) {
+      if (kind === "add" && machineOccupied(current)) {
         return { error: notice("Este membro já tem uma máquina. Use /editar-cliente.", config.panelColor) };
       }
       return { modal: step1Modal({ kind, targetUserId: userId, current }) };
@@ -69,7 +70,7 @@ export function createAdmin({ config, repo, audit, sealer, emojis, now, infra })
       const identity = validateIdentity(fields);
       if (!identity.ok) return { payload: notice(identity.error, config.panelColor) };
       const existing = repo.getByOwner(guildId, targetUserId);
-      if (kind === "add" && existing) return { payload: notice("Este membro já tem uma máquina. Use /editar-cliente.", config.panelColor) };
+      if (kind === "add" && machineOccupied(existing)) return { payload: notice("Este membro já tem uma máquina. Use /editar-cliente.", config.panelColor) };
       if (kind === "edit" && !existing) return { payload: notice("Este membro não tem máquina cadastrada.", config.panelColor) };
       const draft = storeDraft({
         id: randomUUID(),
@@ -330,7 +331,9 @@ export function createAdmin({ config, repo, audit, sealer, emojis, now, infra })
         powerStatus: "desconhecida",
         now: now(),
       };
-      if (data.existingId) repo.updateClient(row);
+      const previous = data.existingId ? repo.getById(guildId, data.existingId) : null;
+      if (previous && !machineOccupied(previous)) writeClient(repo, row, previous);
+      else if (data.existingId) repo.updateClient(row);
       else repo.insertClient(row);
       if (row.infraId && infra.tagOwner) await infra.tagOwner(row.infraId, row.userId).catch(() => {});
       repo.deleteDraft(draft.id);

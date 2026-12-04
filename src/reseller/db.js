@@ -95,6 +95,9 @@ export function attachResellers(db) {
     deleteResellerVm(id, resellerId) {
       return db.prepare("DELETE FROM reseller_vms WHERE id = ? AND reseller_id = ?").run(id, resellerId).changes === 1;
     },
+    deleteResellerVmsByGuild(guildId) {
+      return db.prepare("DELETE FROM reseller_vms WHERE guild_id = ?").run(guildId).changes;
+    },
     patchResellerVm(id, patch, now) {
       const current = mapVm(db.prepare("SELECT * FROM reseller_vms WHERE id = ?").get(id));
       if (!current) return null;

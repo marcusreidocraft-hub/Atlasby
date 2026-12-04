@@ -41,6 +41,7 @@ export function attachPins(db) {
   const finish = db.prepare("UPDATE pin_sessions SET status = ? WHERE id = ? AND status = 'open'");
   const listClient = db.prepare("SELECT * FROM pin_sessions WHERE guild_id = ? AND client_id = ?");
   const removeClient = db.prepare("DELETE FROM pin_sessions WHERE guild_id = ? AND client_id = ?");
+  const removeGuild = db.prepare("DELETE FROM pin_sessions WHERE guild_id = ?");
   return {
     getPinSession(id) {
       return mapSession(get.get(id));
@@ -65,6 +66,9 @@ export function attachPins(db) {
     },
     deletePinSessions(guildId, clientId) {
       return removeClient.run(guildId, clientId).changes;
+    },
+    deletePinSessionsByGuild(guildId) {
+      return removeGuild.run(guildId).changes;
     },
   };
 }

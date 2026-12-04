@@ -12,6 +12,7 @@ import { createInviteTracker } from "./invites/tracker.js";
 import { createSubscriptionBook } from "./assinatura/azure.js";
 import { createResellers } from "./reseller/service.js";
 import { createUnlink } from "./clients/unlink.js";
+import { createClientWipe } from "./clients/wipe.js";
 
 export function createApp({ config, repo, infra, now = () => Date.now(), deliverLog = null, sunshine = null }) {
   const sealer = createSealer(config.credentialsKey);
@@ -33,5 +34,6 @@ export function createApp({ config, repo, infra, now = () => Date.now(), deliver
   const subscription = createSubscriptionBook({ config, now });
   const resellers = createResellers({ repo, infra, audit, config, now });
   const unlink = createUnlink({ config, repo, audit, now });
-  return { config, repo, infra, emojis, clients, admin, sealer, store, payments, audit, invites, provisioner, subscription, resellers, unlink };
+  const wipe = createClientWipe({ config, repo, audit, now });
+  return { config, repo, infra, emojis, clients, admin, sealer, store, payments, audit, invites, provisioner, subscription, resellers, unlink, wipe };
 }

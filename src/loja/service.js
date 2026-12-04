@@ -7,6 +7,7 @@ import { fitsPlan } from "./availability.js";
 import { advanceProvision, resourceNames } from "./provision.js";
 import { resolveGalleryImage } from "./image.js";
 import { normalizeVmId } from "../services/vm-link.js";
+import { machineOccupied, writeClient } from "../clients/occupied.js";
 import { createWyzeCashClient, paymentAmount, paymentId, verifyWyzeCashSignature, webhookEvent, webhookEventId } from "./payments.js";
 import { renderStorePanel } from "./panel.js";
 
@@ -342,16 +343,26 @@ export function createStore({ repo, config, audit, now = () => Date.now(), payme
       const order = repo.storeOrder(orderId);
       const product = repo.storeProduct(order.guildId, order.sku);
       const start = now();
-      try {
-        repo.insertClient({
-          id: randomUUID(), guildId: order.guildId, userId: order.userId, clientName: order.clientName || "Cliente",
-          machineName: names.vm, gpu: product.gpu, vcpus: product.vcpus, ram: product.ram, publicIp,
-          rdpUser: null, rdpPasswordCipher: null, pinCipher: null, planType: order.plan, startedAt: start,
-          expiresAt: durationMs(order.plan, start), infraId: normalizeVmId(vmId || order.provision?.vmId || ""), powerStatus: "ligada", now: start,
-        });
-      } catch (error) {
+      const current = repo.getByOwner(order.guildId, order.userId);
+      if (machineOccupied(current)) {
         repo.patchOrder(orderId, { status: "acompanhamento" }, now());
         return { ok: false, error: "O cliente já tem máquina cadastrada. Nada foi sobrescrito." };
+      }
+      const row = {
+        id: current?.id || randomUUID(), guildId: order.guildId, userId: order.userId, clientName: order.clientName || "Cliente",
+        machineName: names.vm, gpu: product.gpu, vcpus: product.vcpus, ram: product.ram, publicIp,
+        rdpUser: null, rdpPasswordCipher: null, pinCipher: null, planType: order.plan, startedAt: start,
+        expiresAt: durationMs(order.plan, start), infraId: normalizeVmId(vmId || order.provision?.vmId || ""), powerStatus: "ligada", now: start,
+      };
+      try {
+        writeClient(repo, row, current);
+      } catch (error) {
+        const again = repo.getByOwner(order.guildId, order.userId);
+        if (again && !machineOccupied(again)) writeClient(repo, row, again);
+        else {
+          repo.patchOrder(orderId, { status: "acompanhamento" }, now());
+          return { ok: false, error: "O cliente já tem máquina cadastrada. Nada foi sobrescrito." };
+        }
       }
       repo.patchOrder(orderId, { status: "entregue" }, now());
       return { ok: true, roleId: product.roleId, product, order: repo.storeOrder(orderId) };
