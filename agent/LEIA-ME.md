@@ -34,7 +34,7 @@ Com alguém logado, no console ou no RDP, conectado ou só desconectado, o servi
 
 Sem ninguém logado, o Windows entra de novo na conta local. O autologon é configurado antes da snapshot, com `.\install-agent.ps1 -WindowsUser "conta" -WindowsPassword "senha"`. A senha fica no segredo LSA `DefaultPassword`, do mesmo jeito que o Autologon da Sysinternals, e o registro não recebe `DefaultPassword`. `AutoAdminLogon` e `ForceAutoLogon` ficam ligados, então sair da conta faz o Windows entrar de novo sem reiniciar a VM. Todas as VMs criadas dessa imagem usam a mesma senha do Windows.
 
-Se a sessão não aparecer em cerca de 90 segundos e não houver ninguém conectado, o agente reinicia só o Windows, no máximo duas vezes a cada 6 horas. Ele não desliga a VM na Azure. Enquanto a área de trabalho não existe, vale a imagem de estado.
+Se a sessão não aparecer, o agente não reinicia o Windows nem a VM. O logon automático do Windows é quem entra de novo. Enquanto a área de trabalho não existe, vale a imagem de estado. `/health` responde na hora e não espera o print nem o logon.
 
 O agente não bloqueia a tela depois do logon automático. A tela de bloqueio costuma sair preta no print, e o monitoramento perderia a área de trabalho. A VM não tem console físico. Quem entra por RDP continua usando a senha da conta.
 

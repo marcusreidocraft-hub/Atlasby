@@ -75,8 +75,10 @@ test("o userData leva a config da VM e a imagem do agente continua vazia", async
   assert.doesNotMatch(auto, /New-Item -Path \$winlogon -Force/);
   assert.doesNotMatch(auto, /LockWorkStation/);
   assert.match(running, /Watch-ConsoleLogon/);
-  assert.match(running, /shutdown\.exe/);
-  assert.match(running, /-ge 2/);
+  assert.doesNotMatch(running, /shutdown\.exe/);
+  assert.match(running, /if \(\$null -eq \$pending\)/);
+  assert.match(running, /KeepAlive = \$false/);
+  assert.match(running, /Erro no listener/);
   assert.match(running, /WindowsUser/);
   assert.doesNotMatch(running, /LockWorkStation/);
   assert.match(install, /WindowsUser/);

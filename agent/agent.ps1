@@ -185,22 +185,28 @@ function Add-Failure([string]$ip) {
   return $recent.Count -gt 20
 }
 
-function Send-Json($response, [int]$status, $body) {
-  $bytes = [Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Compress))
-  $response.StatusCode = $status
-  $response.ContentType = "application/json; charset=utf-8"
-  $response.ContentLength64 = $bytes.Length
-  $response.OutputStream.Write($bytes, 0, $bytes.Length)
-  $response.Close()
+function Send-Bytes($response, [int]$status, [string]$type, [byte[]]$bytes, [string]$screen = "") {
+  try {
+    $response.KeepAlive = $false
+    $response.StatusCode = $status
+    $response.ContentType = $type
+    if ($screen) { $response.Headers.Add("X-Ignix-Screen", $screen) }
+    $response.ContentLength64 = $bytes.Length
+    $response.OutputStream.Write($bytes, 0, $bytes.Length)
+  } catch {
+    Write-AgentLog ("Falha ao responder: " + $_.Exception.Message)
+  } finally {
+    try { $response.Close() } catch {}
+  }
 }
 
-function Send-Bytes($response, [int]$status, [string]$type, [byte[]]$bytes, [string]$screen = "") {
-  $response.StatusCode = $status
-  $response.ContentType = $type
-  if ($screen) { $response.Headers.Add("X-Ignix-Screen", $screen) }
-  $response.ContentLength64 = $bytes.Length
-  $response.OutputStream.Write($bytes, 0, $bytes.Length)
-  $response.Close()
+function Send-Json($response, [int]$status, $body) {
+  $bytes = [Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Compress))
+  Send-Bytes $response $status "application/json; charset=utf-8" $bytes
+}
+
+function Close-RequestStream($request) {
+  try { $request.InputStream.Close() } catch {}
 }
 
 function Ensure-CaptureNative {
@@ -510,13 +516,6 @@ function Request-Screenshot {
   $script:captureHadUser = $false
   try {
     if (Ensure-CaptureNative) {
-      if ($script:config -and $script:config.WindowsUser -and $script:config.WindowsPassword -and -not (Find-LoggedSession)) {
-        if (Get-Command Enable-IgnixAutologon -ErrorAction SilentlyContinue) {
-          Enable-IgnixAutologon ([string]$script:config.WindowsUser) ([string]$script:config.WindowsPassword) | Out-Null
-        }
-        $until = [DateTime]::UtcNow.AddSeconds(4)
-        while ([DateTime]::UtcNow -lt $until -and -not (Find-LoggedSession)) { Start-Sleep -Milliseconds 400 }
-      }
       $session = Find-LoggedSession
       $mode = "winlogon"
       $desktop = "winsta0\Winlogon"
@@ -621,56 +620,116 @@ function Test-AnyoneConnected {
   return $false
 }
 
-function Request-WindowsRestartForLogon {
-  $path = Join-Path $root "autologon-restart.json"
-  $now = [DateTime]::UtcNow
-  $count = 0
-  $window = $now
-  $pending = [DateTime]::MinValue
-  $state = Read-JsonFile $path
-  if ($state -and $state.windowStart) {
-    try { $window = [DateTime]::Parse([string]$state.windowStart).ToUniversalTime() } catch { $window = $now }
-    $count = [int]$state.count
-    if (($now - $window).TotalHours -ge 6) { $count = 0; $window = $now }
-  }
-  if ($state -and $state.pendingSince) {
-    try { $pending = [DateTime]::Parse([string]$state.pendingSince).ToUniversalTime() } catch { $pending = [DateTime]::MinValue }
-  }
-  if ($count -ge 2) {
-    Write-AgentLog "Autologon sem sessão. O limite de reinício do Windows nesta janela já foi usado. O print segue com a imagem de estado."
-    return
-  }
-  if ($pending -gt [DateTime]::MinValue -and ($now - $pending).TotalMinutes -lt 15) { return }
-  $count++
-  Save-JsonFile $path ([pscustomobject]@{
-    count = $count
-    windowStart = $window.ToString("o")
-    pendingSince = $now.ToString("o")
-  })
-  Write-AgentLog "Ninguém está conectado. O Windows vai reiniciar para o logon automático. A VM na Azure não é desligada."
-  $shutdown = Join-Path $env:SystemRoot "System32\shutdown.exe"
-  & $shutdown /r /t 30 /f /c "Ignix Cloud PC abre a área de trabalho."
-}
-
 function Watch-ConsoleLogon {
   try {
-    $ready = $false
-    if ($script:config -and $script:config.WindowsUser -and $script:config.WindowsPassword -and (Get-Command Enable-IgnixAutologon -ErrorAction SilentlyContinue)) {
-      $ready = [bool](Enable-IgnixAutologon ([string]$script:config.WindowsUser) ([string]$script:config.WindowsPassword))
+    if (-not (Get-Command Test-IgnixAutologonConfigured -ErrorAction SilentlyContinue)) { return }
+    if (-not (Test-IgnixAutologonConfigured)) { return }
+    if (-not (Ensure-CaptureNative)) { return }
+    if (Find-LoggedSession) {
+      $script:loggedNoSession = $false
+      return
     }
-    if (-not $ready -and (Get-Command Test-IgnixAutologonConfigured -ErrorAction SilentlyContinue)) {
-      $ready = [bool](Test-IgnixAutologonConfigured)
-    }
-    if (-not $ready) { return }
-    if (Find-LoggedSession) { $script:missedLogons = 0; return }
-    if (Test-AnyoneConnected) { return }
-    $script:missedLogons++
-    if ($script:missedLogons -ge 3) {
-      $script:missedLogons = 0
-      Request-WindowsRestartForLogon
-    }
+    if ($script:loggedNoSession) { return }
+    $script:loggedNoSession = $true
+    Write-AgentLog "Autologon ligado e nenhuma sessão de usuário. O Windows entra sozinho. O agente não reinicia a VM."
   } catch {
     Write-AgentLog ("Autologon falhou: " + $_.Exception.Message)
+  }
+}
+
+function Receive-AgentRequest($context) {
+  $request = $context.Request
+  $response = $context.Response
+  $raw = ""
+  $data = $null
+  $given = ""
+  try {
+    $ip = [string]$request.RemoteEndPoint.Address
+    $header = [string]$request.Headers["Authorization"]
+    if ($header.StartsWith("Bearer ")) { $given = $header.Substring(7).Trim() }
+    $path = $request.Url.AbsolutePath.TrimEnd("/")
+    $method = [string]$request.HttpMethod
+    if ($method -ne "POST") { Close-RequestStream $request }
+    if (-not (Test-Secret $given $script:secret)) {
+      $limited = Add-Failure $ip
+      if ($limited) { Send-Json $response 429 @{ ok = $false; error = "muitas tentativas" } }
+      else { Send-Json $response 401 @{ ok = $false; error = "não autorizado" } }
+      return
+    }
+    if ($method -eq "GET" -and $path -eq "/health") {
+      Send-Json $response 200 @{ ok = $true; result = "online" }
+      return
+    }
+    if ($method -eq "GET" -and $path -eq "/stats") {
+      $facts = @{ cpu = ""; cpuPercent = $null; ramTotalMb = $null; ramUsedMb = $null; diskTotalGb = $null; diskFreeGb = $null; gpu = ""; os = ""; hostname = $env:COMPUTERNAME; uptimeSeconds = $null }
+      try {
+        $os = Get-CimInstance Win32_OperatingSystem
+        $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+        $computer = Get-CimInstance Win32_ComputerSystem
+        $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
+        $gpu = Get-CimInstance Win32_VideoController | Select-Object -First 1
+        $total = [int64]$computer.TotalPhysicalMemory
+        $free = [int64]$os.FreePhysicalMemory * 1KB
+        $facts.cpu = [string]$cpu.Name
+        $facts.cpuPercent = [int]$cpu.LoadPercentage
+        $facts.ramTotalMb = [int]($total / 1MB)
+        $facts.ramUsedMb = [int](($total - $free) / 1MB)
+        $facts.diskTotalGb = [int]($disk.Size / 1GB)
+        $facts.diskFreeGb = [int]($disk.FreeSpace / 1GB)
+        $facts.gpu = [string]$gpu.Name
+        $facts.os = [string]$os.Caption
+        $facts.uptimeSeconds = [int]((Get-Date) - $os.LastBootUpTime).TotalSeconds
+      } catch {
+        Write-AgentLog ("Stats falhou: " + $_.Exception.Message)
+      }
+      Send-Json $response 200 @{ ok = $true; machine = $facts }
+      return
+    }
+    if ($method -eq "GET" -and $path -eq "/screenshot") {
+      Write-AgentLog "Print pedido."
+      $picture = Request-Screenshot
+      if (-not $picture -or $picture.Length -lt 32) {
+        Write-AgentLog "Print sem imagem."
+        Send-Json $response 503 @{ ok = $false; error = "sem tela" }
+      } else {
+        Write-AgentLog "Print respondido."
+        Send-Bytes $response 200 "image/jpeg" $picture $script:screenKind
+      }
+      return
+    }
+    if ($method -eq "POST") {
+      $reader = New-Object IO.StreamReader($request.InputStream, [Text.Encoding]::UTF8)
+      $raw = $reader.ReadToEnd()
+      $reader.Close()
+      if ($raw.Length -gt 4096) { $raw = $raw.Substring(0, 4096) }
+    }
+    if ($method -eq "POST" -and $path -eq "/pin") {
+      try { $data = $raw | ConvertFrom-Json } catch { $data = $null }
+      if (-not $data -or [string]$data.pin -notmatch '^\d{4}$') {
+        Send-Json $response 400 @{ ok = $false; error = "pedido inválido" }
+        return
+      }
+      $result = Invoke-Sunshine "/api/pin" @{ pin = [string]$data.pin; name = "Cliente" }
+      if ($result.ok) { Send-Json $response 200 @{ ok = $true; result = "aceito" } }
+      else { Send-Json $response 502 @{ ok = $false; error = "sunshine" } }
+      return
+    }
+    if ($method -eq "POST" -and $path -eq "/unpair-all") {
+      $result = Invoke-Sunshine "/api/clients/unpair-all" @{}
+      if ($result.ok) { Send-Json $response 200 @{ ok = $true; result = "despareado" } }
+      else { Send-Json $response 502 @{ ok = $false; error = "sunshine" } }
+      return
+    }
+    Send-Json $response 404 @{ ok = $false; error = "não encontrado" }
+  } catch {
+    $detail = [string]$_.Exception.Message
+    if ($raw) { $detail = $detail.Replace([string]$raw, "[omitido]") }
+    if ($data -and $data.pin) { $detail = $detail.Replace([string]$data.pin, "[omitido]") }
+    if ($given) { $detail = $detail.Replace([string]$given, "[omitido]") }
+    Write-AgentLog ("Erro no listener: " + $detail)
+    try { Send-Json $response 500 @{ ok = $false; error = "erro interno" } } catch {
+      try { $response.Close() } catch {}
+    }
   }
 }
 
@@ -681,94 +740,25 @@ function Start-AgentListener {
   $listener.Prefixes.Add("http://+:$port/")
   $listener.Start()
   Write-AgentLog ("Agente da IGNIX CLOUD escutando na porta " + $port + ".")
+  $pending = $null
+  $lastWatch = [DateTime]::UtcNow
   while ($listener.IsListening) {
-    $async = $listener.BeginGetContext($null, $null)
-    if (-not $async.AsyncWaitHandle.WaitOne(30000)) {
-      Watch-ConsoleLogon
-      continue
-    }
-    $context = $listener.EndGetContext($async)
-    $request = $context.Request
-    $response = $context.Response
-    $raw = ""
-    $data = $null
-    $given = ""
     try {
-      $ip = [string]$request.RemoteEndPoint.Address
-      $header = [string]$request.Headers["Authorization"]
-      if ($header.StartsWith("Bearer ")) { $given = $header.Substring(7).Trim() }
-      if (-not (Test-Secret $given $script:secret)) {
-        $limited = Add-Failure $ip
-        if ($limited) { Send-Json $response 429 @{ ok = $false; error = "muitas tentativas" } }
-        else { Send-Json $response 401 @{ ok = $false; error = "não autorizado" } }
-        continue
-      }
-      $path = $request.Url.AbsolutePath.TrimEnd("/")
-      if ($request.HttpMethod -eq "GET" -and $path -eq "/health") {
-        Send-Json $response 200 @{ ok = $true; result = "online" }
-        continue
-      }
-      if ($request.HttpMethod -eq "GET" -and $path -eq "/stats") {
-        $facts = @{ cpu = ""; cpuPercent = $null; ramTotalMb = $null; ramUsedMb = $null; diskTotalGb = $null; diskFreeGb = $null; gpu = ""; os = ""; hostname = $env:COMPUTERNAME; uptimeSeconds = $null }
-        try {
-          $os = Get-CimInstance Win32_OperatingSystem
-          $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
-          $computer = Get-CimInstance Win32_ComputerSystem
-          $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
-          $gpu = Get-CimInstance Win32_VideoController | Select-Object -First 1
-          $total = [int64]$computer.TotalPhysicalMemory
-          $free = [int64]$os.FreePhysicalMemory * 1KB
-          $facts.cpu = [string]$cpu.Name
-          $facts.cpuPercent = [int]$cpu.LoadPercentage
-          $facts.ramTotalMb = [int]($total / 1MB)
-          $facts.ramUsedMb = [int](($total - $free) / 1MB)
-          $facts.diskTotalGb = [int]($disk.Size / 1GB)
-          $facts.diskFreeGb = [int]($disk.FreeSpace / 1GB)
-          $facts.gpu = [string]$gpu.Name
-          $facts.os = [string]$os.Caption
-          $facts.uptimeSeconds = [int]((Get-Date) - $os.LastBootUpTime).TotalSeconds
-        } catch {}
-        Send-Json $response 200 @{ ok = $true; machine = $facts }
-        continue
-      }
-      if ($request.HttpMethod -eq "GET" -and $path -eq "/screenshot") {
-        $picture = Request-Screenshot
-        if (-not $picture -or $picture.Length -lt 32) { Send-Json $response 503 @{ ok = $false; error = "sem tela" } }
-        else { Send-Bytes $response 200 "image/jpeg" $picture $script:screenKind }
-        continue
-      }
-      $reader = New-Object IO.StreamReader($request.InputStream, [Text.Encoding]::UTF8)
-      $raw = $reader.ReadToEnd()
-      $reader.Close()
-      if ($raw.Length -gt 4096) {
-        Send-Json $response 400 @{ ok = $false; error = "pedido inválido" }
-        continue
-      }
-      if ($request.HttpMethod -eq "POST" -and $path -eq "/pin") {
-        try { $data = $raw | ConvertFrom-Json } catch { $data = $null }
-        if (-not $data -or [string]$data.pin -notmatch '^\d{4}$') {
-          Send-Json $response 400 @{ ok = $false; error = "pedido inválido" }
-          continue
+      if ($null -eq $pending) { $pending = $listener.BeginGetContext($null, $null) }
+      if (-not $pending.AsyncWaitHandle.WaitOne(5000)) {
+        if (([DateTime]::UtcNow - $lastWatch).TotalSeconds -ge 30) {
+          $lastWatch = [DateTime]::UtcNow
+          Watch-ConsoleLogon
         }
-        $result = Invoke-Sunshine "/api/pin" @{ pin = [string]$data.pin; name = "Cliente" }
-        if ($result.ok) { Send-Json $response 200 @{ ok = $true; result = "aceito" } }
-        else { Send-Json $response 502 @{ ok = $false; error = "sunshine" } }
         continue
       }
-      if ($request.HttpMethod -eq "POST" -and $path -eq "/unpair-all") {
-        $result = Invoke-Sunshine "/api/clients/unpair-all" @{}
-        if ($result.ok) { Send-Json $response 200 @{ ok = $true; result = "despareado" } }
-        else { Send-Json $response 502 @{ ok = $false; error = "sunshine" } }
-        continue
-      }
-      Send-Json $response 404 @{ ok = $false; error = "não encontrado" }
+      $context = $listener.EndGetContext($pending)
+      $pending = $null
+      Receive-AgentRequest $context
     } catch {
-      $detail = [string]$_.Exception.Message
-      if ($raw) { $detail = $detail.Replace([string]$raw, "[omitido]") }
-      if ($data -and $data.pin) { $detail = $detail.Replace([string]$data.pin, "[omitido]") }
-      if ($given) { $detail = $detail.Replace([string]$given, "[omitido]") }
-      Write-AgentLog ("Erro no listener: " + $detail)
-      try { Send-Json $response 500 @{ ok = $false; error = "erro interno" } } catch {}
+      $pending = $null
+      Write-AgentLog ("Erro no listener: " + $_.Exception.Message)
+      Start-Sleep -Milliseconds 200
     }
   }
 }
