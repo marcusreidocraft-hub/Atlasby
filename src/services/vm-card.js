@@ -55,38 +55,6 @@ export function vmCardSvg(card) {
 </svg>`;
 }
 
-export function statusScreenSvg({ hostname = "VM", reason = "Nenhum usuário logado", time = "", cpu = "não informado", ram = "não informado" } = {}) {
-  const line = (value) => escapeXml(value || "não informado");
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
-  <rect width="1280" height="720" fill="#7c3aed"/>
-  <text x="72" y="140" fill="#ffffff" font-family="Inter" font-size="54" font-weight="600">IGNIX CLOUD</text>
-  <text x="72" y="230" fill="#ffffff" font-family="Inter" font-size="32">${line(hostname)}</text>
-  <text x="72" y="300" fill="#ffffff" font-family="Inter" font-size="32">${line(reason)}</text>
-  <text x="72" y="370" fill="#ffffff" font-family="Inter" font-size="28">${line(time)}</text>
-  <text x="72" y="460" fill="#ffffff" font-family="Inter" font-size="28">CPU: ${line(cpu)}</text>
-  <text x="72" y="520" fill="#ffffff" font-family="Inter" font-size="28">RAM: ${line(ram)}</text>
-</svg>`;
-}
-
-export async function renderStatusPng(facts) {
-  const { Resvg, regular, semibold } = await ensureRenderer();
-  const image = new Resvg(statusScreenSvg(facts), {
-    fitTo: { mode: "width", value: 1280 },
-    font: {
-      fontBuffers: [regular, semibold],
-      defaultFontFamily: "Inter",
-      sansSerifFamily: "Inter",
-    },
-    background: "#7c3aed",
-  });
-  try {
-    return Buffer.from(image.render().asPng());
-  } finally {
-    image.free();
-  }
-}
-
 export async function renderVmCardPng(card) {
   const { Resvg, regular, semibold } = await ensureRenderer();
   const svg = vmCardSvg(card);

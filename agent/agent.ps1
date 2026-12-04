@@ -7,10 +7,7 @@ $registrationPath = Join-Path $root "registration.json"
 $legacyConfigPath = Join-Path $legacyRoot "agent.config.json"
 $script:secret = ""
 $script:config = $null
-$script:missedLogons = 0
 $fails = @{}
-$autologonFile = Join-Path $PSScriptRoot "autologon.ps1"
-if (Test-Path $autologonFile) { . $autologonFile }
 
 function Write-AgentLog([string]$message) {
   try {
@@ -21,8 +18,6 @@ function Write-AgentLog([string]$message) {
     if ($script:config -and $script:config.AgentSecret) { $hidden += [string]$script:config.AgentSecret }
     if ($script:config -and $script:config.SunshinePassword) { $hidden += [string]$script:config.SunshinePassword }
     if ($script:config -and $script:config.SunshineUser) { $hidden += [string]$script:config.SunshineUser }
-    if ($script:config -and $script:config.WindowsPassword) { $hidden += [string]$script:config.WindowsPassword }
-    if ($script:config -and $script:config.WindowsUser) { $hidden += [string]$script:config.WindowsUser }
     foreach ($item in $hidden) {
       if ($item) { $clean = $clean.Replace($item, "[omitido]") }
     }
@@ -98,8 +93,6 @@ function Convert-AgentConfig($value) {
     SunshinePort = $sunshinePort
     SunshineUser = [string]$value.SunshineUser
     SunshinePassword = [string]$value.SunshinePassword
-    WindowsUser = [string]$value.WindowsUser
-    WindowsPassword = [string]$value.WindowsPassword
   }
 }
 
@@ -209,355 +202,6 @@ function Close-RequestStream($request) {
   try { $request.InputStream.Close() } catch {}
 }
 
-function Ensure-CaptureNative {
-  if ("IgnixCapture.Native" -as [type]) { return $true }
-  try {
-    Add-Type -TypeDefinition @'
-using System;
-using System.Collections.Generic;
-using System.Runtime.InteropServices;
-namespace IgnixCapture {
-  public class SessionRow {
-    public int Id;
-    public int State;
-    public string User;
-    public string Station;
-  }
-  public static class Native {
-    [StructLayout(LayoutKind.Sequential)]
-    public struct WTS_SESSION_INFO {
-      public int SessionId;
-      public IntPtr WinStationName;
-      public int State;
-    }
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    public struct STARTUPINFO {
-      public int cb;
-      public string lpReserved;
-      public string lpDesktop;
-      public string lpTitle;
-      public int dwX;
-      public int dwY;
-      public int dwXSize;
-      public int dwYSize;
-      public int dwXCountChars;
-      public int dwYCountChars;
-      public int dwFillAttribute;
-      public int dwFlags;
-      public short wShowWindow;
-      public short cbReserved2;
-      public IntPtr lpReserved2;
-      public IntPtr hStdInput;
-      public IntPtr hStdOutput;
-      public IntPtr hStdError;
-    }
-    [StructLayout(LayoutKind.Sequential)]
-    public struct PROCESS_INFORMATION {
-      public IntPtr hProcess;
-      public IntPtr hThread;
-      public int dwProcessId;
-      public int dwThreadId;
-    }
-    [DllImport("wtsapi32.dll", SetLastError = true)]
-    static extern bool WTSEnumerateSessions(IntPtr server, int reserved, int version, out IntPtr info, out int count);
-    [DllImport("wtsapi32.dll")]
-    static extern void WTSFreeMemory(IntPtr memory);
-    [DllImport("wtsapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    static extern bool WTSQuerySessionInformation(IntPtr server, int sessionId, int infoClass, out IntPtr buffer, out int bytes);
-    [DllImport("wtsapi32.dll", SetLastError = true)]
-    static extern bool WTSQueryUserToken(int sessionId, out IntPtr token);
-    [DllImport("kernel32.dll")]
-    static extern uint WTSGetActiveConsoleSessionId();
-    [DllImport("advapi32.dll", SetLastError = true)]
-    static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
-    [DllImport("advapi32.dll", SetLastError = true)]
-    static extern bool DuplicateTokenEx(IntPtr existing, uint access, IntPtr attributes, int impersonation, int tokenType, out IntPtr primary);
-    [DllImport("advapi32.dll", SetLastError = true)]
-    static extern bool SetTokenInformation(IntPtr token, int infoClass, ref int sessionId, int length);
-    [DllImport("kernel32.dll")]
-    static extern IntPtr GetCurrentProcess();
-    [DllImport("kernel32.dll", SetLastError = true)]
-    public static extern bool CloseHandle(IntPtr handle);
-    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    static extern bool CreateProcessAsUser(IntPtr token, string application, string command, IntPtr processAttributes, IntPtr threadAttributes, bool inherit, uint flags, IntPtr environment, string directory, ref STARTUPINFO startup, out PROCESS_INFORMATION process);
-    static string Query(int sessionId, int infoClass) {
-      IntPtr buffer;
-      int bytes;
-      if (!WTSQuerySessionInformation(IntPtr.Zero, sessionId, infoClass, out buffer, out bytes) || buffer == IntPtr.Zero) return "";
-      try { return Marshal.PtrToStringUni(buffer) ?? ""; }
-      finally { WTSFreeMemory(buffer); }
-    }
-    public static SessionRow[] Sessions() {
-      IntPtr info;
-      int count;
-      if (!WTSEnumerateSessions(IntPtr.Zero, 0, 1, out info, out count)) return new SessionRow[0];
-      try {
-        int size = Marshal.SizeOf(typeof(WTS_SESSION_INFO));
-        var list = new List<SessionRow>();
-        for (int i = 0; i < count; i++) {
-          var raw = (WTS_SESSION_INFO)Marshal.PtrToStructure(IntPtr.Add(info, i * size), typeof(WTS_SESSION_INFO));
-          var row = new SessionRow();
-          row.Id = raw.SessionId;
-          row.State = raw.State;
-          row.User = Query(raw.SessionId, 5);
-          row.Station = Query(raw.SessionId, 6);
-          list.Add(row);
-        }
-        return list.ToArray();
-      } finally { WTSFreeMemory(info); }
-    }
-    public static int ConsoleSession() {
-      uint id = WTSGetActiveConsoleSessionId();
-      if (id == 0xFFFFFFFFu) return -1;
-      return (int)id;
-    }
-    public static bool QueryUserToken(int sessionId, out IntPtr token) {
-      token = IntPtr.Zero;
-      return WTSQueryUserToken(sessionId, out token);
-    }
-    public static IntPtr SystemTokenForSession(int sessionId) {
-      IntPtr current;
-      if (!OpenProcessToken(GetCurrentProcess(), 0x000B, out current)) return IntPtr.Zero;
-      IntPtr primary;
-      if (!DuplicateTokenEx(current, 0xF01FF, IntPtr.Zero, 2, 1, out primary)) {
-        CloseHandle(current);
-        return IntPtr.Zero;
-      }
-      CloseHandle(current);
-      if (!SetTokenInformation(primary, 12, ref sessionId, 4)) {
-        CloseHandle(primary);
-        return IntPtr.Zero;
-      }
-      return primary;
-    }
-    public static bool Launch(IntPtr token, string desktop, string command) {
-      STARTUPINFO startup = new STARTUPINFO();
-      startup.cb = Marshal.SizeOf(typeof(STARTUPINFO));
-      startup.lpDesktop = desktop;
-      PROCESS_INFORMATION process;
-      bool ok = CreateProcessAsUser(token, null, command, IntPtr.Zero, IntPtr.Zero, false, 0x08000000, IntPtr.Zero, null, ref startup, out process);
-      if (ok) {
-        if (process.hProcess != IntPtr.Zero) CloseHandle(process.hProcess);
-        if (process.hThread != IntPtr.Zero) CloseHandle(process.hThread);
-      }
-      return ok;
-    }
-  }
-}
-'@
-    return $true
-  } catch {
-    Write-AgentLog ("Captura na sessão indisponível: " + $_.Exception.Message)
-    return $false
-  }
-}
-
-function Find-LoggedSession {
-  $chosen = $null
-  foreach ($session in [IgnixCapture.Native]::Sessions()) {
-    if ($session.Id -le 0) { continue }
-    if ([string]::IsNullOrWhiteSpace([string]$session.User)) { continue }
-    if ($session.State -ne 0 -and $session.State -ne 4) { continue }
-    if ($null -eq $chosen -or ($session.State -eq 0 -and $chosen.State -ne 0)) { $chosen = $session }
-  }
-  return $chosen
-}
-
-function Test-CaptureRunning([int]$sessionId, [string]$mode) {
-  try {
-    $procs = Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue
-    foreach ($proc in @($procs)) {
-      $line = [string]$proc.CommandLine
-      if ([int]$proc.SessionId -eq $sessionId -and $line -match 'capture\.ps1' -and $line -match ("-Desktop " + $mode)) { return $true }
-    }
-  } catch {}
-  return $false
-}
-
-function Start-SessionCapture([int]$sessionId, [string]$mode, [string]$desktop) {
-  if ($sessionId -le 0) { return $false }
-  if (Test-CaptureRunning $sessionId $mode) { return $true }
-  try {
-    Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue | Where-Object {
-      [int]$_.SessionId -eq $sessionId -and [string]$_.CommandLine -match 'capture\.ps1' -and [string]$_.CommandLine -notmatch ("-Desktop " + $mode)
-    } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-  } catch {}
-  $powershell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
-  $capture = Join-Path $root "capture.ps1"
-  $command = "`"$powershell`" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$capture`" -Desktop $mode"
-  $token = [IntPtr]::Zero
-  if ($mode -eq "winlogon") {
-    $token = [IgnixCapture.Native]::SystemTokenForSession($sessionId)
-  } else {
-    $opened = [IgnixCapture.Native]::QueryUserToken($sessionId, [ref]$token)
-    if (-not $opened) { return $false }
-  }
-  if ($token -eq [IntPtr]::Zero) { return $false }
-  try { return [IgnixCapture.Native]::Launch($token, $desktop, $command) }
-  finally { [IgnixCapture.Native]::CloseHandle($token) | Out-Null }
-}
-
-function Start-CaptureInOpenSessions {
-  if (-not (Ensure-CaptureNative)) { return }
-  $session = Find-LoggedSession
-  if ($session) {
-    Start-SessionCapture $session.Id "user" "winsta0\default" | Out-Null
-    return
-  }
-  $console = [IgnixCapture.Native]::ConsoleSession()
-  if ($console -le 0) {
-    foreach ($row in [IgnixCapture.Native]::Sessions()) {
-      if ($row.Id -gt 0) { $console = $row.Id; break }
-    }
-  }
-  if ($console -gt 0) { Start-SessionCapture $console "winlogon" "winsta0\Winlogon" | Out-Null }
-}
-
-# Estado 4 é WTSDisconnected. Estado 0 é a sessão ativa no RDP. Só a desconectada vai para o console, sem encerrar a conta.
-function Move-DisconnectedSessionToConsole([int]$sessionId, [int]$state, [string]$station) {
-  if ($state -ne 4) { return $false }
-  if ($station -eq "Console") { return $false }
-  $exe = Join-Path $env:SystemRoot "System32\tscon.exe"
-  if (-not (Test-Path $exe)) { return $false }
-  try { & $exe "$sessionId" "/dest:console" | Out-Null } catch { return $false }
-  return $true
-}
-
-function Test-JpegMostlyBlack([byte[]]$bytes) {
-  try {
-    Add-Type -AssemblyName System.Drawing
-    $stream = New-Object IO.MemoryStream(,$bytes)
-    $bitmap = [System.Drawing.Bitmap]::FromStream($stream)
-    try {
-      $hits = 0
-      $dark = 0
-      $stepX = [Math]::Max(1, [int]($bitmap.Width / 16))
-      $stepY = [Math]::Max(1, [int]($bitmap.Height / 16))
-      for ($y = 0; $y -lt $bitmap.Height; $y += $stepY) {
-        for ($x = 0; $x -lt $bitmap.Width; $x += $stepX) {
-          $hits++
-          $pixel = $bitmap.GetPixel($x, $y)
-          if ($pixel.R -lt 8 -and $pixel.G -lt 8 -and $pixel.B -lt 8) { $dark++ }
-        }
-      }
-      return ($hits -gt 0 -and $dark -ge ($hits * 0.98))
-    } finally { $bitmap.Dispose(); $stream.Dispose() }
-  } catch { return $false }
-}
-
-function New-StatusJpeg([string]$reason) {
-  try {
-    Add-Type -AssemblyName System.Drawing
-    $bitmap = New-Object System.Drawing.Bitmap 1280, 720
-    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-    $graphics.Clear([System.Drawing.Color]::FromArgb(124, 58, 237))
-    $title = New-Object System.Drawing.Font "Segoe UI", 42, ([System.Drawing.FontStyle]::Bold)
-    $font = New-Object System.Drawing.Font "Segoe UI", 24
-    $brush = [System.Drawing.Brushes]::White
-    $cpuText = "não informado"
-    $ramText = "não informado"
-    try {
-      $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
-      $os = Get-CimInstance Win32_OperatingSystem
-      $computer = Get-CimInstance Win32_ComputerSystem
-      if ($null -ne $cpu.LoadPercentage) { $cpuText = ([string]$cpu.LoadPercentage) + "%" }
-      $total = [int64]$computer.TotalPhysicalMemory
-      $free = [int64]$os.FreePhysicalMemory * 1KB
-      $ramText = ([string][int](($total - $free) / 1MB)) + " MB de " + ([string][int]($total / 1MB)) + " MB"
-    } catch {}
-    $graphics.DrawString("IGNIX CLOUD", $title, $brush, 72, 80)
-    $graphics.DrawString([string]$env:COMPUTERNAME, $font, $brush, 72, 190)
-    $graphics.DrawString($reason, $font, $brush, 72, 250)
-    $graphics.DrawString((Get-Date).ToString("yyyy-MM-dd HH:mm:ss"), $font, $brush, 72, 310)
-    $graphics.DrawString("CPU: $cpuText", $font, $brush, 72, 390)
-    $graphics.DrawString("RAM: $ramText", $font, $brush, 72, 450)
-    $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq "image/jpeg" } | Select-Object -First 1
-    $parameters = New-Object System.Drawing.Imaging.EncoderParameters 1
-    $parameters.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), ([long]60)
-    $stream = New-Object IO.MemoryStream
-    $bitmap.Save($stream, $codec, $parameters)
-    $bytes = $stream.ToArray()
-    $graphics.Dispose()
-    $bitmap.Dispose()
-    $stream.Dispose()
-    return ,$bytes
-  } catch {
-    Write-AgentLog ("Imagem de estado falhou: " + $_.Exception.Message)
-    return $null
-  }
-}
-
-function Wait-Capture([string]$mode, [string]$desktop, [int]$sessionId, [int]$timeoutMs) {
-  $id = [guid]::NewGuid().ToString("n")
-  $requestPath = Join-Path $root "screenshot.request"
-  $readyPath = Join-Path $root "screenshot.ready"
-  $blankPath = Join-Path $root "screenshot.blank"
-  $imagePath = Join-Path $root "screenshot.jpg"
-  Remove-Item -Force -ErrorAction SilentlyContinue $readyPath, $blankPath, $imagePath
-  Set-Content -Path $requestPath -Value ($id + "|" + $mode) -Encoding ASCII
-  if (-not (Test-CaptureRunning $sessionId $mode)) { Start-SessionCapture $sessionId $mode $desktop | Out-Null }
-  $deadline = [DateTime]::UtcNow.AddMilliseconds($timeoutMs)
-  while ([DateTime]::UtcNow -lt $deadline) {
-    if ((Test-Path $blankPath) -and ((Get-Content -Raw -Path $blankPath).Trim() -eq $id)) { break }
-    if ((Test-Path $readyPath) -and (Test-Path $imagePath) -and ((Get-Content -Raw -Path $readyPath).Trim() -eq $id)) {
-      $bytes = [IO.File]::ReadAllBytes($imagePath)
-      Remove-Item -Force -ErrorAction SilentlyContinue $requestPath, $readyPath, $blankPath, $imagePath
-      if (-not (Test-JpegMostlyBlack $bytes)) { return ,$bytes }
-      break
-    }
-    Start-Sleep -Milliseconds 200
-  }
-  Remove-Item -Force -ErrorAction SilentlyContinue $requestPath, $readyPath, $blankPath, $imagePath
-  return $null
-}
-
-function Request-Screenshot {
-  $script:screenKind = "status"
-  $script:captureHadUser = $false
-  try {
-    if (Ensure-CaptureNative) {
-      $session = Find-LoggedSession
-      $mode = "winlogon"
-      $desktop = "winsta0\Winlogon"
-      $sessionId = [IgnixCapture.Native]::ConsoleSession()
-      $state = -1
-      $station = ""
-      if ($session) {
-        $script:captureHadUser = $true
-        $mode = "user"
-        $desktop = "winsta0\default"
-        $sessionId = [int]$session.Id
-        $state = [int]$session.State
-        $station = [string]$session.Station
-      } elseif ($sessionId -le 0) {
-        foreach ($row in [IgnixCapture.Native]::Sessions()) {
-          if ($row.Id -gt 0) { $sessionId = [int]$row.Id; break }
-        }
-      }
-      $bytes = Wait-Capture $mode $desktop $sessionId 5000
-      if (-not $bytes -and $script:captureHadUser -and (Move-DisconnectedSessionToConsole $sessionId $state $station)) {
-        Start-Sleep -Milliseconds 700
-        Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue | Where-Object {
-          [int]$_.SessionId -eq $sessionId -and [string]$_.CommandLine -match 'capture\.ps1'
-        } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-        $bytes = Wait-Capture $mode $desktop $sessionId 4000
-      }
-      if ($bytes -and $bytes.Length -ge 32) {
-        $script:screenKind = "desktop"
-        return ,$bytes
-      }
-    }
-  } catch {
-    Write-AgentLog ("Print da sessão falhou: " + $_.Exception.Message)
-  }
-  $reason = "Nenhum usuário logado"
-  if ($script:captureHadUser) { $reason = "Tela bloqueada" }
-  $card = New-StatusJpeg $reason
-  $script:screenKind = "status"
-  if ($card -and $card.Length -ge 32) { return ,$card }
-  return $null
-}
-
 function Invoke-Sunshine([string]$path, $payload) {
   if (-not $script:config.SunshineUser -or -not $script:config.SunshinePassword) {
     Write-AgentLog ("Falha ao chamar o Sunshine em " + $path + ": credenciais ausentes.")
@@ -608,35 +252,6 @@ namespace AtlasCloudPC {
   }
 }
 
-function Test-AnyoneConnected {
-  try {
-    if (-not (Ensure-CaptureNative)) { return $false }
-    foreach ($session in [IgnixCapture.Native]::Sessions()) {
-      if ($session.Id -le 0) { continue }
-      if (-not [string]::IsNullOrWhiteSpace([string]$session.User)) { return $true }
-      if ([int]$session.State -eq 0) { return $true }
-    }
-  } catch {}
-  return $false
-}
-
-function Watch-ConsoleLogon {
-  try {
-    if (-not (Get-Command Test-IgnixAutologonConfigured -ErrorAction SilentlyContinue)) { return }
-    if (-not (Test-IgnixAutologonConfigured)) { return }
-    if (-not (Ensure-CaptureNative)) { return }
-    if (Find-LoggedSession) {
-      $script:loggedNoSession = $false
-      return
-    }
-    if ($script:loggedNoSession) { return }
-    $script:loggedNoSession = $true
-    Write-AgentLog "Autologon ligado e nenhuma sessão de usuário. O Windows entra sozinho. O agente não reinicia a VM."
-  } catch {
-    Write-AgentLog ("Autologon falhou: " + $_.Exception.Message)
-  }
-}
-
 function Receive-AgentRequest($context) {
   $request = $context.Request
   $response = $context.Response
@@ -658,43 +273,6 @@ function Receive-AgentRequest($context) {
     }
     if ($method -eq "GET" -and $path -eq "/health") {
       Send-Json $response 200 @{ ok = $true; result = "online" }
-      return
-    }
-    if ($method -eq "GET" -and $path -eq "/stats") {
-      $facts = @{ cpu = ""; cpuPercent = $null; ramTotalMb = $null; ramUsedMb = $null; diskTotalGb = $null; diskFreeGb = $null; gpu = ""; os = ""; hostname = $env:COMPUTERNAME; uptimeSeconds = $null }
-      try {
-        $os = Get-CimInstance Win32_OperatingSystem
-        $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
-        $computer = Get-CimInstance Win32_ComputerSystem
-        $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
-        $gpu = Get-CimInstance Win32_VideoController | Select-Object -First 1
-        $total = [int64]$computer.TotalPhysicalMemory
-        $free = [int64]$os.FreePhysicalMemory * 1KB
-        $facts.cpu = [string]$cpu.Name
-        $facts.cpuPercent = [int]$cpu.LoadPercentage
-        $facts.ramTotalMb = [int]($total / 1MB)
-        $facts.ramUsedMb = [int](($total - $free) / 1MB)
-        $facts.diskTotalGb = [int]($disk.Size / 1GB)
-        $facts.diskFreeGb = [int]($disk.FreeSpace / 1GB)
-        $facts.gpu = [string]$gpu.Name
-        $facts.os = [string]$os.Caption
-        $facts.uptimeSeconds = [int]((Get-Date) - $os.LastBootUpTime).TotalSeconds
-      } catch {
-        Write-AgentLog ("Stats falhou: " + $_.Exception.Message)
-      }
-      Send-Json $response 200 @{ ok = $true; machine = $facts }
-      return
-    }
-    if ($method -eq "GET" -and $path -eq "/screenshot") {
-      Write-AgentLog "Print pedido."
-      $picture = Request-Screenshot
-      if (-not $picture -or $picture.Length -lt 32) {
-        Write-AgentLog "Print sem imagem."
-        Send-Json $response 503 @{ ok = $false; error = "sem tela" }
-      } else {
-        Write-AgentLog "Print respondido."
-        Send-Bytes $response 200 "image/jpeg" $picture $script:screenKind
-      }
       return
     }
     if ($method -eq "POST") {
@@ -741,17 +319,10 @@ function Start-AgentListener {
   $listener.Start()
   Write-AgentLog ("Agente da IGNIX CLOUD escutando na porta " + $port + ".")
   $pending = $null
-  $lastWatch = [DateTime]::UtcNow
   while ($listener.IsListening) {
     try {
       if ($null -eq $pending) { $pending = $listener.BeginGetContext($null, $null) }
-      if (-not $pending.AsyncWaitHandle.WaitOne(5000)) {
-        if (([DateTime]::UtcNow - $lastWatch).TotalSeconds -ge 30) {
-          $lastWatch = [DateTime]::UtcNow
-          Watch-ConsoleLogon
-        }
-        continue
-      }
+      if (-not $pending.AsyncWaitHandle.WaitOne(5000)) { continue }
       $context = $listener.EndGetContext($pending)
       $pending = $null
       Receive-AgentRequest $context
@@ -777,12 +348,6 @@ while ($true) {
     $script:config = $loaded
     $script:secret = [string]$loaded.AgentSecret
     Register-ThisVm $vmId
-    try {
-      if ($loaded.WindowsUser -and $loaded.WindowsPassword -and (Get-Command Enable-IgnixAutologon -ErrorAction SilentlyContinue)) {
-        Enable-IgnixAutologon ([string]$loaded.WindowsUser) ([string]$loaded.WindowsPassword) | Out-Null
-      }
-    } catch { Write-AgentLog ("Autologon não foi aplicado: " + $_.Exception.Message) }
-    try { Start-CaptureInOpenSessions } catch { Write-AgentLog ("Não foi possível abrir o helper de print: " + $_.Exception.Message) }
     Start-AgentListener
   } catch {
     Write-AgentLog ("Falha ao iniciar o agente: " + $_.Exception.Message)

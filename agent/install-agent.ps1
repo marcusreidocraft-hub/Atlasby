@@ -4,8 +4,6 @@ param(
   [string]$AgentSecret = "",
   [string]$SunshineUser = "",
   [string]$SunshinePassword = "",
-  [string]$WindowsUser = "",
-  [string]$WindowsPassword = "",
   [int]$AgentPort = 7474
 )
 $ErrorActionPreference = "Stop"
@@ -16,50 +14,95 @@ if (-not $admin) {
 }
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $source = Join-Path $here "agent.ps1"
-$capture = Join-Path $here "capture.ps1"
-$guard = Join-Path $here "guard.ps1"
-$sink = Join-Path $here "sink.ps1"
-$lists = Join-Path $here "blocklists"
-$autologon = Join-Path $here "autologon.ps1"
-if (-not (Test-Path $source) -or -not (Test-Path $capture) -or -not (Test-Path $guard) -or -not (Test-Path $sink) -or -not (Test-Path $lists) -or -not (Test-Path $autologon)) {
-  Write-Host "Não encontrei agent.ps1, capture.ps1, guard.ps1 ou a pasta blocklists. Nada foi instalado."
+if (-not (Test-Path $source)) {
+  Write-Host "Não encontrei agent.ps1. Nada foi instalado."
   exit 1
 }
-$dest = "C:\ProgramData\IgnixCloudPC"
-$block = Join-Path $dest "block"
-$shipped = Join-Path $block "shipped"
-New-Item -ItemType Directory -Force -Path $shipped | Out-Null
-Copy-Item $source (Join-Path $dest "agent.ps1") -Force
-Copy-Item $capture (Join-Path $dest "capture.ps1") -Force
-Copy-Item $guard (Join-Path $dest "guard.ps1") -Force
-Copy-Item $sink (Join-Path $dest "sink.ps1") -Force
-Copy-Item $autologon (Join-Path $dest "autologon.ps1") -Force
-Copy-Item (Join-Path $lists "domains.txt") (Join-Path $shipped "domains.txt") -Force
-Copy-Item (Join-Path $lists "processes.txt") (Join-Path $shipped "processes.txt") -Force
-Copy-Item (Join-Path $shipped "domains.txt") (Join-Path $block "domains.txt") -Force
-Copy-Item (Join-Path $shipped "processes.txt") (Join-Path $block "processes.txt") -Force
-foreach ($extra in @("extra-domains.txt", "extra-processes.txt")) {
-  $target = Join-Path $block $extra
-  if (-not (Test-Path $target)) { Copy-Item (Join-Path $lists $extra) $target }
+
+function Disable-IgnixAutologon {
+  if (-not ("IgnixLsa.Vault" -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace IgnixLsa {
+  public static class Vault {
+    [StructLayout(LayoutKind.Sequential)]
+    struct LSA_UNICODE_STRING {
+      public ushort Length;
+      public ushort MaximumLength;
+      public IntPtr Buffer;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct LSA_OBJECT_ATTRIBUTES {
+      public int Length;
+      public IntPtr RootDirectory;
+      public IntPtr ObjectName;
+      public uint Attributes;
+      public IntPtr SecurityDescriptor;
+      public IntPtr SecurityQualityOfService;
+    }
+    [DllImport("advapi32.dll")]
+    static extern uint LsaOpenPolicy(IntPtr system, ref LSA_OBJECT_ATTRIBUTES attributes, uint access, out IntPtr handle);
+    [DllImport("advapi32.dll", EntryPoint = "LsaStorePrivateData")]
+    static extern uint LsaStorePrivateDataDelete(IntPtr handle, ref LSA_UNICODE_STRING key, IntPtr data);
+    [DllImport("advapi32.dll")]
+    static extern uint LsaClose(IntPtr handle);
+    public static void Remove(string key) {
+      LSA_OBJECT_ATTRIBUTES attributes = new LSA_OBJECT_ATTRIBUTES();
+      attributes.Length = Marshal.SizeOf(typeof(LSA_OBJECT_ATTRIBUTES));
+      IntPtr handle;
+      if (LsaOpenPolicy(IntPtr.Zero, ref attributes, 0x00000020, out handle) != 0) return;
+      LSA_UNICODE_STRING name = new LSA_UNICODE_STRING();
+      name.Buffer = Marshal.StringToHGlobalUni(key);
+      name.Length = (ushort)(key.Length * 2);
+      name.MaximumLength = (ushort)((key.Length + 1) * 2);
+      try { LsaStorePrivateDataDelete(handle, ref name, IntPtr.Zero); }
+      finally {
+        if (name.Buffer != IntPtr.Zero) Marshal.FreeHGlobal(name.Buffer);
+        LsaClose(handle);
+      }
+    }
+  }
 }
-icacls $block /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX" | Out-Null
+'@
+  }
+  try { [IgnixLsa.Vault]::Remove("DefaultPassword") } catch {}
+  $winlogon = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
+  if (Test-Path $winlogon) {
+    Set-ItemProperty -Path $winlogon -Name AutoAdminLogon -Value "0" -Type String
+    Remove-ItemProperty -Path $winlogon -Name ForceAutoLogon -ErrorAction SilentlyContinue
+    Remove-ItemProperty -Path $winlogon -Name DefaultUserName -ErrorAction SilentlyContinue
+    Remove-ItemProperty -Path $winlogon -Name DefaultDomainName -ErrorAction SilentlyContinue
+    Remove-ItemProperty -Path $winlogon -Name DefaultPassword -ErrorAction SilentlyContinue
+  }
+}
+
+$dest = "C:\ProgramData\IgnixCloudPC"
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+Copy-Item $source (Join-Path $dest "agent.ps1") -Force
+foreach ($task in @("Ignix Cloud PC Capture", "Ignix Cloud PC Guard", "Ignix Cloud PC Sink")) {
+  Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
+  Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
+}
+Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+  $line = [string]$_.CommandLine
+  $line -match 'IgnixCloudPC\\(capture|guard|sink|autologon)\.ps1'
+} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+foreach ($name in @("capture.ps1", "guard.ps1", "sink.ps1", "autologon.ps1")) {
+  $old = Join-Path $dest $name
+  if (Test-Path $old) { Remove-Item -Force $old }
+}
+$block = Join-Path $dest "block"
+if (Test-Path $block) { Remove-Item -Recurse -Force $block }
+Disable-IgnixAutologon
 $configFile = Join-Path $dest "agent.config.json"
 $current = $null
 if (Test-Path $configFile) {
   try { $current = Get-Content -Raw -Path $configFile | ConvertFrom-Json } catch { $current = $null }
 }
-if ($AgentSecret -or ($WindowsUser -and $WindowsPassword)) {
+if ($AgentSecret -or $SunshineUser -or $SunshinePassword) {
   $secret = $AgentSecret
   if (-not $secret -and $current) { $secret = [string]$current.AgentSecret }
-  $account = ""
-  $accountPassword = ""
-  if ($WindowsUser -and $WindowsPassword) {
-    $account = $WindowsUser
-    $accountPassword = $WindowsPassword
-  } elseif ($current) {
-    $account = [string]$current.WindowsUser
-    $accountPassword = [string]$current.WindowsPassword
-  }
   $sunUser = $SunshineUser
   $sunPassword = $SunshinePassword
   if (-not $sunUser -and $current) { $sunUser = [string]$current.SunshineUser }
@@ -71,18 +114,10 @@ if ($AgentSecret -or ($WindowsUser -and $WindowsPassword)) {
       SunshinePort = 47990
       SunshineUser = $sunUser
       SunshinePassword = $sunPassword
-      WindowsUser = $account
-      WindowsPassword = $accountPassword
     }
     $runtime | ConvertTo-Json -Compress | Set-Content -Path $configFile -Encoding UTF8
     Write-Host "Configuração gravada só nesta VM, para teste. Rode prepare-snapshot.ps1 antes de capturar a imagem."
   }
-}
-if ($WindowsUser -and $WindowsPassword) {
-  . (Join-Path $dest "autologon.ps1")
-  $opened = Enable-IgnixAutologon $WindowsUser $WindowsPassword
-  if ($opened) { Write-Host "Logon automático da conta local configurado. A senha fica no segredo LSA e entra na snapshot. prepare-snapshot.ps1 não apaga esse segredo." }
-  else { Write-Host "A conta local não foi encontrada. O logon automático não foi ligado." }
 }
 netsh advfirewall firewall delete rule name="Ignix Cloud PC Agent" | Out-Null
 netsh advfirewall firewall add rule name="Ignix Cloud PC Agent" dir=in action=allow protocol=TCP localport=$AgentPort | Out-Null
@@ -93,25 +128,10 @@ $trigger = New-ScheduledTaskTrigger -AtStartup
 $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
 Register-ScheduledTask -TaskName "Ignix Cloud PC Agent" -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
-$captureAction = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dest\capture.ps1`" -Desktop user"
-$captureTrigger = New-ScheduledTaskTrigger -AtLogOn
-$users = (New-Object System.Security.Principal.SecurityIdentifier("S-1-5-32-545")).Translate([System.Security.Principal.NTAccount]).Value
-$capturePrincipal = New-ScheduledTaskPrincipal -GroupId $users -RunLevel Limited
-Register-ScheduledTask -TaskName "Ignix Cloud PC Capture" -Action $captureAction -Trigger $captureTrigger -Principal $capturePrincipal -Settings $settings -Force | Out-Null
-foreach ($pair in @(
-  @{ Name = "Ignix Cloud PC Guard"; File = "guard.ps1" },
-  @{ Name = "Ignix Cloud PC Sink"; File = "sink.ps1" }
-)) {
-  $taskAction = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dest\$($pair.File)`""
-  Register-ScheduledTask -TaskName $pair.Name -Action $taskAction -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
-  Start-ScheduledTask -TaskName $pair.Name
-}
 Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-  $line = [string]$_.CommandLine
-  $line -match 'IgnixCloudPC\\agent\.ps1' -or $line -match 'IgnixCloudPC\\capture\.ps1'
+  [string]$_.CommandLine -match 'IgnixCloudPC\\agent\.ps1'
 } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-ScheduledTask -TaskName "Ignix Cloud PC Agent"
 Write-Host "Agente da IGNIX CLOUD instalado. Ele sobe com o Windows e reinicia se cair."
-Write-Host "O print começa agora nas sessões já abertas. Não precisa sair da conta e entrar de novo."
-Write-Host "O bloqueio de sites e programas proibidos já entra na imagem. A lista não fica editável pelo usuário comum."
+Write-Host "Print, bloqueio e logon automático antigos foram removidos."
 Write-Host "A imagem ainda não deve levar segredo."

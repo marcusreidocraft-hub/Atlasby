@@ -1,4 +1,4 @@
-# Limpa a config do agente, o registro, os logs e os prints. O logon automático e o segredo LSA ficam na imagem.
+# Limpa a config do agente, o registro e o log antes de capturar a snapshot. A tarefa do Windows permanece.
 $ErrorActionPreference = "Stop"
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) {
@@ -23,6 +23,5 @@ $paths = @(
 foreach ($path in $paths) {
   if (Test-Path $path) { Remove-Item -Force $path }
 }
-Write-Host "Configuração, registro, log e prints apagados. O logon automático e o segredo LSA continuam na imagem."
-Write-Host "Despareie os aparelhos no Sunshine antes de capturar a imagem."
+Write-Host "Configuração, registro e log apagados. Despareie os aparelhos no Sunshine antes de capturar a imagem."
 Write-Host "A tarefa Ignix Cloud PC Agent continua instalada e sobe sozinha na próxima VM."

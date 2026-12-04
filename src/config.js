@@ -68,12 +68,6 @@ function parseMaxDisk(value) {
   return number;
 }
 
-function parseMonitorInterval(value) {
-  const parsed = Number(text(value));
-  if (!Number.isInteger(parsed) || parsed <= 0) return 120;
-  return Math.min(3600, Math.max(30, parsed));
-}
-
 function parsePort(value) {
   if (!text(value)) return null;
   const number = Number(text(value));
@@ -130,14 +124,8 @@ export function readConfig(env = {}) {
     dataDir: text(env.DATA_DIR) || "data",
     agentSecret: text(env.AGENT_SECRET),
     agentPort: parseAgentPort(env.AGENT_PORT),
-    blockAction: text(env.BLOCK_ACTION).toLowerCase() === "warn" ? "warn" : "shutdown",
-    alertChannelId: SNOWFLAKE.test(text(env.ALERT_CHANNEL_ID)) ? text(env.ALERT_CHANNEL_ID) : "",
-    monitorChannelId: SNOWFLAKE.test(text(env.MONITOR_CHANNEL_ID)) ? text(env.MONITOR_CHANNEL_ID) : "",
-    monitorIntervalMs: parseMonitorInterval(env.MONITOR_INTERVAL_SECONDS) * 1000,
     sunshineUser: text(env.SUNSHINE_USER),
     sunshinePassword: text(env.SUNSHINE_PASSWORD),
-    windowsUser: text(env.VM_WINDOWS_USER).replace(/^\.\\/, ""),
-    windowsPassword: text(env.VM_WINDOWS_PASSWORD),
     serverPort: parsePort(env.SERVER_PORT),
     wyzecash: {
       apiKey: text(env.WYZECASH_API_KEY),

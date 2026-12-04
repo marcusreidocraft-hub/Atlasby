@@ -1,4 +1,4 @@
-import { AttachmentBuilder, Client, ContainerBuilder, Events, GatewayIntentBits, MessageFlags, TextDisplayBuilder } from "discord.js";
+import { Client, Events, GatewayIntentBits } from "discord.js";
 import { createApp } from "./app.js";
 import { fail, logInteractionError } from "./components/reply.js";
 import { routeClient } from "./components/client/router.js";
@@ -20,29 +20,7 @@ import { PLAN_NAMES } from "./loja/products.js";
 import { attendanceOf } from "./loja/attendance.js";
 import { repairVmLinks } from "./services/vm-link.js";
 import { handleProtectedMention, ownerIdFromApplication } from "./mention/guard.js";
-import { alertChannelId, renderBlockAlert } from "./block/alert.js";
 import { routeResellerAutocomplete, routeResellerCommand } from "./reseller/router.js";
-
-async function publishBlock(client, app, event) {
-  const container = new ContainerBuilder()
-    .setAccentColor(0x7c3aed)
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent(event.text));
-  const payload = { components: [container], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } };
-  if (event.image) payload.files = [new AttachmentBuilder(event.image, { name: "tela.jpg" })];
-  try {
-    const user = await client.users.fetch(event.client.userId);
-    await user.send(payload);
-  } catch {
-    // A mensagem privada pode estar fechada.
-  }
-  const channelId = alertChannelId(app.repo.getSettings(event.client.guildId), app.config);
-  if (!channelId) return;
-  try {
-    await deliver(client, channelId, renderBlockAlert(event));
-  } catch {
-    // O canal de alertas pode estar indisponível.
-  }
-}
 
 async function deliver(client, channelId, payload) {
   const channel = await client.channels.fetch(channelId);
@@ -180,19 +158,6 @@ export async function startBot({ config, repo, client = new Client({ intents: [G
     await app.emojis.refresh(ready);
     await app.invites.warm(ready);
     await app.invites.sweep(ready);
-    const monitorTimer = setInterval(() => {
-      app.monitor.cycle({
-        async edit(channelId, messageId, payload) {
-          const channel = await ready.channels.fetch(channelId);
-          await channel.messages.edit(messageId, payload);
-        },
-        async send(channelId, payload) {
-          const channel = await ready.channels.fetch(channelId);
-          return channel.send(payload);
-        },
-      }).catch((error) => console.warn(`Monitoramento: ${error?.code || "erro"}`));
-    }, config.monitorIntervalMs);
-    monitorTimer.unref?.();
   });
   await client.login(config.token);
   await repairVmLinks(repo, infra, Date.now()).catch((error) => console.warn(`Vínculo de VM: ${error?.code || "erro"}`));
@@ -202,14 +167,7 @@ export async function startBot({ config, repo, client = new Client({ intents: [G
       if (result.paid && result.orderId) setImmediate(() => fulfill(client, app, result.orderId));
       else if (result.chargeCleared && result.orderId) setImmediate(() => refreshPurchaseSummary(client, app, result.orderId));
       return result.status;
-    }, {
-      resellers: app.resellers,
-      blocks: async (raw, headers, remote) => {
-        const result = await app.blocks.receive(raw, headers, remote);
-        for (const event of result.events || []) setImmediate(() => publishBlock(client, app, event));
-        return result.status;
-      },
-    });
+    }, { resellers: app.resellers });
     await new Promise((resolve, reject) => {
       server.once("error", reject);
       server.listen(config.serverPort, "0.0.0.0", () => {

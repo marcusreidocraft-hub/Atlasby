@@ -48,7 +48,6 @@ export function adminCommands() {
     guild(new SlashCommandBuilder().setName("editar-cliente").setDescription("Edita a máquina de um membro.").addUserOption((option) => option.setName("usuario").setDescription("Membro").setRequired(true))),
     guild(new SlashCommandBuilder().setName("remover-cliente").setDescription("Remove o cadastro de um membro.").addUserOption((option) => option.setName("usuario").setDescription("Membro").setRequired(true))),
     guild(new SlashCommandBuilder().setName("buscar-cliente").setDescription("Busca clientes por nome, máquina ou IP.").addStringOption((option) => option.setName("termo").setDescription("Nome, máquina ou IP").setRequired(true).setMaxLength(40))),
-    guild(new SlashCommandBuilder().setName("tela").setDescription("Mostra o print da VM de um cliente.").addUserOption((option) => option.setName("usuario").setDescription("Cliente").setRequired(true))),
     guild(new SlashCommandBuilder().setName("listar-clientes").setDescription("Lista os clientes deste servidor.")),
     guild(new SlashCommandBuilder()
       .setName("tickets")
@@ -73,9 +72,6 @@ export function adminCommands() {
       .setDescription("Ajusta suporte, logs ou emoji deste servidor.")
       .addSubcommand((sub) => sub.setName("suporte").setDescription("Define o link do botão de suporte.").addStringOption((option) => option.setName("url").setDescription("URL https do canal ou site").setRequired(true)))
       .addSubcommand((sub) => sub.setName("logs").setDescription("Define o canal de logs administrativos.").addChannelOption((option) => option.setName("canal").setDescription("Canal de texto").addChannelTypes(ChannelType.GuildText).setRequired(true)))
-      .addSubcommand((sub) => sub.setName("canal-alertas").setDescription("Define o canal dos alertas de uso proibido.").addChannelOption((option) => option.setName("canal").setDescription("Canal de texto").addChannelTypes(ChannelType.GuildText).setRequired(true)))
-      .addSubcommand((sub) => sub.setName("canal-monitoramento").setDescription("Define o canal do monitoramento das VMs.").addChannelOption((option) => option.setName("canal").setDescription("Canal de texto").addChannelTypes(ChannelType.GuildText).setRequired(true)))
-      .addSubcommand((sub) => sub.setName("monitoramento").setDescription("Liga ou desliga o monitoramento.").addStringOption((option) => option.setName("estado").setDescription("Ligar ou desligar").setRequired(true).addChoices({ name: "Ligar", value: "ligar" }, { name: "Desligar", value: "desligar" })))
       .addSubcommand((sub) => sub.setName("limpar-maquinas").setDescription("Tira o vínculo das VMs antigas, sem apagar clientes."))
       .addSubcommand((sub) => sub.setName("emoji").setDescription("Substitui um emoji do painel.").addStringOption((option) => option.setName("nome").setDescription("Nome do emoji").setRequired(true).addChoices(...EMOJI_KEYS.map((key) => ({ name: key, value: key })))).addStringOption((option) => option.setName("valor").setDescription("Unicode ou <:nome:id>").setRequired(true).setMaxLength(80)))
       .addSubcommand((sub) => sub.setName("horario").setDescription("Texto do horário no painel de atendimento.").addStringOption((option) => option.setName("texto").setDescription("Horário exibido no rodapé").setRequired(true).setMaxLength(150)))

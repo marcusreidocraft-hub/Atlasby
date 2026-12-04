@@ -17,14 +17,7 @@ test("o userData leva a config da VM e a imagem do agente continua vazia", async
   assert.equal(parsed.SunshineUser, "sun");
   assert.equal(parsed.SunshinePassword, "senha-local");
   assert.equal(parsed.WindowsUser, undefined);
-  const withAccount = agentUserData({
-    secret: "segredo-da-vm", port: 7474, sunshineUser: "sun", sunshinePassword: "senha-local",
-    windowsUser: ".\\pc", windowsPassword: "uma-senha",
-  });
-  const account = JSON.parse(Buffer.from(withAccount, "base64").toString("utf8"));
-  assert.equal(account.WindowsUser, "pc");
-  assert.equal(account.WindowsPassword, "uma-senha");
-  assert.equal(agentUserData({ secret: "segredo-da-vm", windowsUser: "DOMINIO\\pc", windowsPassword: "uma-senha" }) && JSON.parse(Buffer.from(agentUserData({ secret: "segredo-da-vm", windowsUser: "DOMINIO\\pc", windowsPassword: "uma-senha" }), "base64").toString("utf8")).WindowsUser, undefined);
+  assert.equal(parsed.BotUrl, undefined);
   const parameters = applyAgentUserData({ location: "brazilsouth", storageProfile: { osDisk: { createOption: "FromImage" } } }, {
     agentSecret: "segredo-da-vm",
     agentPort: 7474,
@@ -60,36 +53,22 @@ test("o userData leva a config da VM e a imagem do agente continua vazia", async
   const example = JSON.parse(fs.readFileSync(path.join(process.cwd(), "agent/agent.config.json"), "utf8"));
   assert.equal(example.AgentSecret, "");
   assert.equal(example.SunshinePassword, "");
-  assert.equal(readConfig({ VM_WINDOWS_USER: ".\\pc", VM_WINDOWS_PASSWORD: "uma-senha" }).windowsUser, "pc");
-  const auto = fs.readFileSync(path.join(process.cwd(), "agent/autologon.ps1"), "utf8");
   const running = fs.readFileSync(path.join(process.cwd(), "agent/agent.ps1"), "utf8");
   const install = fs.readFileSync(path.join(process.cwd(), "agent/install-agent.ps1"), "utf8");
-  const prepare = fs.readFileSync(path.join(process.cwd(), "agent/prepare-snapshot.ps1"), "utf8");
+  const remove = fs.readFileSync(path.join(process.cwd(), "agent/uninstall-agent.ps1"), "utf8");
   const guide = fs.readFileSync(path.join(process.cwd(), "agent/LEIA-ME.md"), "utf8");
-  assert.match(auto, /LsaStorePrivateData/);
-  assert.match(auto, /DefaultPassword/);
-  assert.match(auto, /Remove-ItemProperty -Path \$winlogon -Name DefaultPassword/);
-  assert.match(auto, /AutoAdminLogon/);
-  assert.match(auto, /ForceAutoLogon/);
-  assert.doesNotMatch(auto, /Set-ItemProperty[^\n]*DefaultPassword/);
-  assert.doesNotMatch(auto, /New-Item -Path \$winlogon -Force/);
-  assert.doesNotMatch(auto, /LockWorkStation/);
-  assert.match(running, /Watch-ConsoleLogon/);
   assert.doesNotMatch(running, /shutdown\.exe/);
+  assert.doesNotMatch(running, /\/screenshot/);
   assert.match(running, /if \(\$null -eq \$pending\)/);
   assert.match(running, /KeepAlive = \$false/);
   assert.match(running, /Erro no listener/);
-  assert.match(running, /WindowsUser/);
-  assert.doesNotMatch(running, /LockWorkStation/);
-  assert.match(install, /WindowsUser/);
-  assert.match(install, /WindowsPassword/);
-  assert.doesNotMatch(prepare, /Disable-IgnixAutologon/);
-  assert.match(prepare, /agent\.config\.json/);
-  assert.match(prepare, /screenshot\.jpg/);
-  assert.match(prepare, /autologon-restart\.json/);
-  assert.match(guide, /segredo LSA/);
-  assert.match(guide, /autologon fica na imagem/);
-  assert.match(guide, /senha antiga/);
-  assert.match(guide, /não bloqueia a tela/);
-  assert.match(running, /Test-IgnixAutologonConfigured/);
+  assert.match(running, /\/health/);
+  assert.match(install, /Disable-IgnixAutologon/);
+  assert.match(install, /AutoAdminLogon/);
+  assert.match(install, /DefaultPassword/);
+  assert.match(install, /Ignix Cloud PC Capture/);
+  assert.match(remove, /Disable-IgnixAutologon/);
+  assert.match(guide, /POST \/pin/);
+  assert.doesNotMatch(guide, /\/screenshot/);
+  assert.equal(readConfig({}).publicUrl, "");
 });

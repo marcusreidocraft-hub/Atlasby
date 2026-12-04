@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { renderAddPicker, renderAzureVmList, renderClientList, renderContinue, renderDuplicateConfirm, renderDuplicatePick, renderRemoveConfirm, renderRenewReview, renderReview, renderVmPicker, specsModal, step1Modal, step2Modal, step3Modal } from "../panels/admin.js";
-import { renderScreen } from "../panels/control.js";
 import { notice } from "../panels/ui.js";
 import { logInteractionError } from "../components/reply.js";
 import { vmOptionValue } from "./provider.js";
@@ -10,7 +9,6 @@ import { buildInventory } from "./vm-inventory.js";
 import { validateAccess, validateIdentity, validateSchedule, validateSpecs } from "./fields.js";
 import { specsFromSize } from "./vm-size.js";
 import { expiryFrom, formatDate, startOfToday } from "./plans.js";
-import { renderStatusPng } from "./vm-card.js";
 
 const PAGE = 5;
 const DRAFT_MS = 30 * 60 * 1000;
@@ -32,15 +30,7 @@ function sealValue(sealer, value) {
   return { ok: true, cipher: sealer.seal(value) };
 }
 
-function screenMessage(error) {
-  if (error === "unconfigured") return "O agente não está configurado. Defina AGENT_SECRET no host.";
-  if (error === "noip") return "Esta máquina não tem IP público. Nada foi pedido.";
-  if (error === "timeout" || error === "offline") return "Agente da VM não respondeu, tente de novo em instantes";
-  if (error === "noscreen") return "O agente respondeu sem a área de trabalho. A imagem de estado não pôde ser gerada.";
-  return "O print não chegou. Tente de novo em instantes.";
-}
-
-export function createAdmin({ config, repo, audit, sealer, emojis, now, infra, sunshine = null }) {
+export function createAdmin({ config, repo, audit, sealer, emojis, now, infra }) {
   function gate(actor) {
     return isAdmin(actor, config) ? null : denied(config.panelColor);
   }
@@ -62,34 +52,6 @@ export function createAdmin({ config, repo, audit, sealer, emojis, now, infra, s
 
   return {
     isAdmin: (actor) => isAdmin(actor, config),
-    async screen(guildId, actor, userId) {
-      const blocked = gate(actor);
-      if (blocked) return blocked;
-      const client = repo.getByOwner(guildId, userId);
-      if (!client) return notice("Este membro não tem máquina cadastrada.", config.panelColor);
-      if (client.powerStatus === "desligada") return notice("A VM está desligada. Ligue a máquina primeiro.", config.panelColor);
-      const shot = await sunshine?.screenshot?.(client.publicIp);
-      if (!shot?.ok && shot?.error !== "noscreen") return notice(screenMessage(shot?.error), config.panelColor);
-      await logged(actor, "tela", client.userId, client.machineName, "Print da máquina solicitado.");
-      if (!shot?.ok) {
-        try {
-          const stats = await sunshine?.stats?.(client.publicIp).catch(() => null);
-          const machine = stats?.ok ? stats.machine || {} : {};
-          const png = await renderStatusPng({
-            hostname: machine.hostname || client.machineName,
-            reason: "Nenhum usuário logado",
-            time: new Date(now()).toISOString().slice(0, 19).replace("T", " "),
-            cpu: machine.cpuPercent == null ? "não informado" : `${machine.cpuPercent}%`,
-            ram: machine.ramUsedMb == null ? "não informado" : `${machine.ramUsedMb} MB de ${machine.ramTotalMb ?? "?"} MB`,
-          });
-          return renderScreen(client, png, "image/png", "Sem área de trabalho. A imagem mostra o estado da VM.");
-        } catch {
-          return notice(screenMessage("noscreen"), config.panelColor);
-        }
-      }
-      const note = shot.screen === "status" ? "Sem área de trabalho. A imagem mostra o estado da VM." : "";
-      return renderScreen(client, shot.bytes, shot.type, note);
-    },
     addPicker(guildId) {
       return renderAddPicker(config.panelColor, emojis.pack(guildId));
     },
@@ -476,40 +438,6 @@ export function createAdmin({ config, repo, audit, sealer, emojis, now, infra, s
       };
       repo.saveSettings(guildId, next, now());
       return notice("Configuração salva para este servidor.", config.panelColor);
-    },
-    async powerOn(guildId, actor, clientId) {
-      const blocked = gate(actor);
-      if (blocked) return blocked;
-      const client = repo.getById(guildId, clientId);
-      if (!client) return notice("Este cliente não está neste servidor.", config.panelColor);
-      if (!client.infraId || !infra?.setPower) return notice("A Azure não está configurada. Nada foi ligado.", config.panelColor);
-      try {
-        const result = await infra.setPower(client.infraId, "ligada");
-        if (result?.mode !== "azure") return notice("A Azure não está configurada. Nada foi ligado.", config.panelColor);
-        repo.updatePower(client.id, "ligada", now());
-      } catch {
-        return notice("A Azure não ligou a máquina.", config.panelColor);
-      }
-      await logged(actor, "energia", client.userId, client.machineName, "Máquina ligada de novo depois de um alerta.");
-      return notice(`Ligando ${client.machineName}.`, config.panelColor);
-    },
-    history(guildId, actor, clientId) {
-      const blocked = gate(actor);
-      if (blocked) return blocked;
-      const client = repo.getById(guildId, clientId);
-      if (!client) return notice("Este cliente não está neste servidor.", config.panelColor);
-      const rows = repo.recentLogs(guildId, client.userId, 8);
-      const lines = rows.length
-        ? rows.map((row) => `• ${row.action}: ${row.detail}`)
-        : ["Nenhum registro ainda."];
-      return notice([`Histórico de ${client.clientName}`, ...lines].join("\n"), config.panelColor);
-    },
-    prepareBan(guildId, actor, clientId) {
-      const blocked = gate(actor);
-      if (blocked) return { payload: blocked };
-      const client = repo.getById(guildId, clientId);
-      if (!client) return { payload: notice("Este cliente não está neste servidor.", config.panelColor) };
-      return { userId: client.userId, machineName: client.machineName, client };
     },
     supportUrl(guildId) {
       return repo.getSettings(guildId).supportUrl || config.supportUrl || "";

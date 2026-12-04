@@ -17,29 +17,6 @@ export function createStoreHttp(handler, extras = {}) {
         await handleResellerHttp(req, res, url, resellers);
         return;
       }
-      if (req.method === "POST" && url.pathname === "/agent/v1/violation") {
-        if (!extras.blocks) {
-          res.writeHead(404, { "content-type": "application/json" });
-          res.end(JSON.stringify({ error: "não encontrado" }));
-          return;
-        }
-        const chunks = [];
-        let size = 0;
-        for await (const chunk of req) {
-          size += chunk.length;
-          if (size > 2_000_000) {
-            res.writeHead(413);
-            res.end();
-            return;
-          }
-          chunks.push(chunk);
-        }
-        const raw = Buffer.concat(chunks).toString("utf8");
-        const status = await extras.blocks(raw, req.headers, req.socket?.remoteAddress || "");
-        res.writeHead(status, { "content-type": "application/json" });
-        res.end(JSON.stringify({ ok: status === 200 }));
-        return;
-      }
       if (req.method !== "POST" || url.pathname !== "/webhooks/wyzecash") {
         res.writeHead(404, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "não encontrado" }));

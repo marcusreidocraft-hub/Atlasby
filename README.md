@@ -33,14 +33,8 @@ Sem `ALLOWED_GUILD_IDS` o bot sobe, mas não registra comandos nem responde.
 | `DATA_DIR` | `data` | pasta do `atlas.sqlite` |
 | `AGENT_SECRET` | vazio | segredo igual em todas as VMs. Vazio desliga o PIN |
 | `AGENT_PORT` | `7474` | porta do agente dentro da VM |
-| `BLOCK_ACTION` | `shutdown` | `shutdown` desliga a VM no uso proibido. `warn` só avisa |
-| `ALERT_CHANNEL_ID` | vazio | canal dos alertas. Vazio usa `/configurar canal-alertas` |
-| `MONITOR_CHANNEL_ID` | vazio | canal do monitoramento. Vazio usa `/configurar canal-monitoramento` |
-| `MONITOR_INTERVAL_SECONDS` | `120` | intervalo do print periódico, de 30 a 3600 |
 | `SUNSHINE_USER` | vazio | usuário do Sunshine no userData da VM nova. Não entra na imagem |
 | `SUNSHINE_PASSWORD` | vazio | senha do Sunshine no userData da VM nova. Não entra na imagem |
-| `VM_WINDOWS_USER` | vazio | conta local para o logon automático. Não entra na imagem |
-| `VM_WINDOWS_PASSWORD` | vazio | senha dessa conta. O agente guarda no segredo LSA, não no registro |
 | `SERVER_PORT` | vazio | porta do webhook. Vazio desliga o servidor HTTP |
 | `PUBLIC_URL` | vazio | origem HTTPS do webhook, sem barra no fim |
 | `WYZECASH_API_KEY` | vazio | chave `wyze_…` da WyzeCash. Vazio desliga a cobrança |
@@ -181,9 +175,9 @@ O log vai para `ADMIN_LOG_CHANNEL_ID` ou para o canal de `/configurar logs`, e t
 
 ## Agente na VM
 
-O passo a passo completo está em `agent/LEIA-ME.md`. O agente novo não grava segredo, identificador nem PIN na imagem. Na primeira inicialização de cada VM ele lê o userData da Azure, ou as tags `ignix-agent-secret`, `ignix-sunshine-user` e `ignix-sunshine-password`, e só então grava a config naquela máquina. A tarefa **Ignix Cloud PC Agent** sobe com o Windows e reinicia se o processo cair. Antes da snapshot, `agent/prepare-snapshot.ps1` apaga config, registro, log e prints. O logon automático da conta local, com a senha no segredo LSA, fica na imagem. Todas as VMs dessa imagem usam a mesma senha do Windows. Se o userData trouxer outra, o agente atualiza o segredo na primeira inicialização.
+O passo a passo completo está em `agent/LEIA-ME.md`. O agente novo não grava segredo, identificador nem PIN na imagem. Na primeira inicialização de cada VM ele lê o userData da Azure, ou as tags `ignix-agent-secret`, `ignix-sunshine-user` e `ignix-sunshine-password`, e só então grava a config naquela máquina. A tarefa **Ignix Cloud PC Agent** sobe com o Windows e reinicia se o processo cair. Antes da snapshot, `agent/prepare-snapshot.ps1` apaga config, registro e log.
 
-O bot continua chamando `http://<IP público>:7474` com `Authorization: Bearer` e o `AGENT_SECRET`. Os caminhos são `GET /health`, `POST /pin`, `POST /unpair-all` e `GET /screenshot`. Uma VM que ainda roda o agente antigo não precisa ser reinstalada; o print só existe no agente novo. `/tela` mostra o JPEG para um administrador. Sites adultos, torrent, pirataria e os programas correspondentes são bloqueados na VM. O agente avisa o bot, que desliga a máquina, registra o histórico e avisa o cliente e o canal de logs. `BLOCK_ACTION=warn` só avisa. `/configurar limpar-maquinas` tira o vínculo das VMs no bot, com confirmação, sem apagar clientes nem chamar a Azure. A captura abre na sessão já logada. Sem ninguém na conta, o agente faz o logon automático da conta local e, enquanto a sessão não sobe, devolve a imagem de estado. Uma sessão de RDP só desconectada pode sair preta; o agente leva essa sessão ao console com `tscon`, sem encerrar a conta. `SUNSHINE_USER` e `SUNSHINE_PASSWORD` são opcionais: quando existem, o bot coloca os dois no userData da VM nova, junto com o segredo. No grupo de segurança, libere entrada TCP `7474` para o endereço de saída do bot.
+O bot continua chamando `http://<IP público>:7474` com `Authorization: Bearer` e o `AGENT_SECRET`. Os caminhos são `GET /health`, `POST /pin` e `POST /unpair-all`. `/configurar limpar-maquinas` tira o vínculo das VMs no bot, com confirmação, sem apagar clientes nem chamar a Azure. `SUNSHINE_USER` e `SUNSHINE_PASSWORD` são opcionais: quando existem, o bot coloca os dois no userData da VM nova, junto com o segredo. No grupo de segurança, libere entrada TCP `7474` para o endereço de saída do bot.
 
 Sem `AGENT_SECRET`, o bot avisa o administrador e não chama a VM. Se a VM estiver desligada, a resposta pede para ligá-la. Se o agente não responder em 12 segundos, a mensagem é: "Agente da VM não respondeu, tente de novo em instantes".
 
