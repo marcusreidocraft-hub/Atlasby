@@ -93,19 +93,20 @@ function world(clock) {
 }
 
 test("o horário padrão, a virada da meia-noite e o rodapé", () => {
+  const clock = defaultOffice().desk;
+  assert.equal(scheduledOpen(clock, new Date("2026-12-07T10:59:00.000Z")), false);
+  assert.equal(scheduledOpen(clock, new Date(OPEN_MONDAY)), true);
+  assert.equal(scheduledOpen(clock, new Date("2026-12-08T00:59:00.000Z")), true);
+  assert.equal(scheduledOpen(clock, new Date(MONDAY_2200)), false);
+  assert.equal(scheduledOpen(clock, new Date("2026-12-05T06:00:00.000Z")), true);
   const office = defaultOffice();
-  assert.equal(scheduledOpen(office, new Date("2026-12-07T10:59:00.000Z")), false);
-  assert.equal(scheduledOpen(office, new Date(OPEN_MONDAY)), true);
-  assert.equal(scheduledOpen(office, new Date("2026-12-08T00:59:00.000Z")), true);
-  assert.equal(scheduledOpen(office, new Date(MONDAY_2200)), false);
-  assert.equal(scheduledOpen(office, new Date("2026-12-05T06:00:00.000Z")), true);
   assert.equal(hoursLine(office, new Date(OPEN_MONDAY)), DEFAULT_TICKET_HOURS);
-  office.enabled = true;
+  office.desk.enabled = true;
   assert.match(hoursLine(office, new Date(OPEN_MONDAY)), /Aberto agora/);
   assert.match(hoursLine(office, new Date(CLOSED_MONDAY)), /Fechado agora/);
   assert.match(hoursLine(office, new Date(CLOSED_MONDAY)), /terça às 08:00/);
   assert.equal(ticketHours({ ticket: {} }), DEFAULT_TICKET_HOURS);
-  const overnight = defaultOffice();
+  const overnight = defaultOffice().desk;
   overnight.days[5] = { mode: "range", open: "22:00", close: "06:00" };
   overnight.days[6] = { mode: "all-closed" };
   assert.equal(clockMinutes("22:00") > clockMinutes("06:00"), true);
@@ -116,17 +117,24 @@ test("o horário padrão, a virada da meia-noite e o rodapé", () => {
   assert.equal(parseDayInput("22:00", "06:00").rule.close, "06:00");
   assert.equal(parseDayInput("aberto", "").rule.mode, "all-open");
   assert.match(parseDayInput("8h", "").error, /HH:MM/);
-  assert.equal(nextChange(office, new Date(OPEN_MONDAY)), MONDAY_2200);
-  const view = renderOfficePanel({ ticket: { office: { ...office, enabled: true, channelIds: [GUILD], roleIds: [EVERYONE] } } }, 1, OPEN_MONDAY);
+  assert.equal(nextChange(office.desk, new Date(OPEN_MONDAY)), MONDAY_2200);
+  const view = renderOfficePanel({ ticket: { office } }, 1, OPEN_MONDAY);
   const raw = JSON.stringify(view);
   assert.match(raw, /IGNIX CLOUD/);
+  assert.match(raw, /Atendimento/);
   assert.match(raw, /Fechar agora/);
   assert.match(raw, /Abrir agora/);
-  assert.match(raw, /Gerenciar Canais/);
-  assert.equal(raw.includes("atlas:office:tickets"), false);
   assert.match(raw, /ninguém abre ticket/);
-  assert.equal(inspectModal(dayModal(1, office)).length, 0);
-  assert.equal(inspectModal(messagesModal(office)).length, 0);
+  assert.equal(raw.includes("atlas:office:chat:channels"), false);
+  office.view = "chat";
+  office.chat.channelIds = [GUILD];
+  office.chat.roleIds = [EVERYONE];
+  const chatView = JSON.stringify(renderOfficePanel({ ticket: { office } }, 1, OPEN_MONDAY));
+  assert.match(chatView, /Chat/);
+  assert.match(chatView, /Gerenciar Canais/);
+  assert.match(chatView, /atlas:office:chat:channels/);
+  assert.equal(inspectModal(dayModal("desk", 1, office.desk)).length, 0);
+  assert.equal(inspectModal(messagesModal(office.chat)).length, 0);
   assert.match(JSON.stringify(renderTicketDesk({ ticket: { office } })), /Aberto agora|Fechado agora/);
   assert.equal(adminCommands().some((command) => command.name === "configurar-horario"), true);
   const horario = adminCommands().find((command) => command.name === "configurar").options.find((option) => option.name === "horario");
@@ -149,10 +157,13 @@ test("fechar guarda o overwrite anterior e abrir devolve só o que mudou", async
       ticket: {
         office: {
           ...defaultOffice(),
-          enabled: true,
-          channelIds: [geral.id, avisos.id],
-          roleIds: [EVERYONE, STAFF, guest],
-          announce: true,
+          chat: {
+            ...defaultOffice().chat,
+            enabled: true,
+            channelIds: [geral.id, avisos.id],
+            roleIds: [EVERYONE, STAFF, guest],
+            announce: true,
+          },
         },
       },
     }, clock.value);
@@ -177,7 +188,7 @@ test("fechar guarda o overwrite anterior e abrir devolve só o que mudou", async
 
     clock.value = OPEN_MONDAY + 7 * 24 * 60 * 60 * 1000;
     const opened = await env.office.syncGuild(guild, { botId: BOT });
-    assert.equal(opened.office.applied, "open");
+    assert.equal(opened.office.chat.applied, "open");
     const restored = geral.permissionOverwrites.cache.get(EVERYONE);
     assert.equal(restored.allow.has(PermissionFlagsBits.ViewChannel), true);
     assert.equal(restored.allow.has(PermissionFlagsBits.SendMessages), true);
@@ -204,30 +215,37 @@ test("fechar agora vale até a próxima virada e depois o horário volta", async
   const guild = { id: GUILD, channels: { async fetch() { return geral; } } };
   try {
     env.repo.saveSettings(GUILD, {
-      ticket: { office: { ...defaultOffice(), enabled: true, channelIds: [geral.id], roleIds: [EVERYONE], announce: false } },
+      ticket: {
+        office: {
+          ...defaultOffice(),
+          chat: { ...defaultOffice().chat, enabled: true, channelIds: [geral.id], roleIds: [EVERYONE], announce: false },
+        },
+      },
     }, clock.value);
-    const forced = await env.office.override(guild, "closed", BOT);
+    const forced = await env.office.override(guild, "chat", "closed", BOT);
     assert.match(JSON.stringify(forced.payload), /Fechado/);
     assert.match(JSON.stringify(forced.payload), /fechado na mão/);
     const saved = officeOf(env.repo.getSettings(GUILD));
-    assert.equal(saved.override, "closed");
-    assert.equal(saved.overrideUntil, MONDAY_2200);
-    assert.equal(desiredState(saved, new Date(OPEN_MONDAY)), "closed");
-    assert.equal(scheduledOpen(saved, new Date(OPEN_MONDAY)), true);
+    assert.equal(saved.chat.override, "closed");
+    assert.equal(saved.chat.overrideUntil, MONDAY_2200);
+    assert.equal(saved.desk.override, "");
+    assert.equal(ticketClosedNotice(saved, new Date(OPEN_MONDAY)), "");
+    assert.equal(desiredState(saved.chat, new Date(OPEN_MONDAY)), "closed");
+    assert.equal(scheduledOpen(saved.chat, new Date(OPEN_MONDAY)), true);
     assert.equal(geral.permissionOverwrites.cache.get(EVERYONE).deny.has(PermissionFlagsBits.SendMessages), true);
     clock.value = Date.parse("2026-12-08T00:00:00.000Z");
     await env.office.syncGuild(guild, { botId: BOT });
-    assert.equal(officeOf(env.repo.getSettings(GUILD)).override, "closed");
+    assert.equal(officeOf(env.repo.getSettings(GUILD)).chat.override, "closed");
     assert.equal(geral.permissionOverwrites.cache.get(EVERYONE).deny.has(PermissionFlagsBits.SendMessages), true);
     clock.value = MONDAY_2200;
     await env.office.syncGuild(guild, { botId: BOT });
     const after = officeOf(env.repo.getSettings(GUILD));
-    assert.equal(after.override, "");
-    assert.equal(after.applied, "closed");
+    assert.equal(after.chat.override, "");
+    assert.equal(after.chat.applied, "closed");
     clock.value = TUESDAY_OPEN;
     await env.office.syncGuild(guild, { botId: BOT });
     assert.equal(geral.permissionOverwrites.cache.get(EVERYONE).allow.has(PermissionFlagsBits.SendMessages), true);
-    assert.equal(officeOf(env.repo.getSettings(GUILD)).applied, "open");
+    assert.equal(officeOf(env.repo.getSettings(GUILD)).chat.applied, "open");
   } finally {
     env.close();
   }
@@ -261,12 +279,11 @@ test("ticket fora do horário fica bloqueado para todo mundo, inclusive a compra
     ADMIN_ROLE_IDS: STAFF,
   });
   const weekday = defaultOffice();
-  weekday.enabled = true;
+  weekday.desk.enabled = true;
   assert.match(ticketClosedNotice(weekday, new Date(CLOSED_MONDAY)), /terça às 08:00/);
   const closed = defaultOffice();
-  closed.enabled = true;
-  closed.blockTickets = false;
-  for (const day of Object.keys(closed.days)) closed.days[day] = { mode: "all-closed" };
+  closed.desk.enabled = true;
+  for (const day of Object.keys(closed.desk.days)) closed.desk.days[day] = { mode: "all-closed" };
   repo.saveSettings(GUILD, { ticket: { office: closed } }, 1);
   const app = createApp({ config, repo, infra: { configured: false }, now: () => CLOSED_MONDAY });
   let purchases = 0;
@@ -279,12 +296,11 @@ test("ticket fora do horário fica bloqueado para todo mundo, inclusive a compra
     assert.match(noticeText, /IGNIX CLOUD/);
     assert.match(noticeText, /Não é possível abrir um ticket agora/);
     const forced = defaultOffice();
-    forced.enabled = true;
-    forced.override = "closed";
-    forced.overrideUntil = MONDAY_2200;
+    forced.desk.enabled = true;
+    forced.desk.override = "closed";
+    forced.desk.overrideUntil = MONDAY_2200;
     assert.match(ticketClosedNotice(forced, new Date(OPEN_MONDAY)), /terça às 08:00/);
     const off = defaultOffice();
-    off.enabled = false;
     assert.equal(ticketClosedNotice(off, new Date(CLOSED_MONDAY)), "");
 
     const client = ticketInteraction("atlas:ticket:open:suporte");
@@ -307,12 +323,47 @@ test("ticket fora do horário fica bloqueado para todo mundo, inclusive a compra
     assert.equal(purchases, 0);
     assert.match(JSON.stringify(buyer.last), /Não é possível abrir um ticket agora/);
 
-    repo.saveSettings(GUILD, { ticket: { office: { ...defaultOffice(), enabled: false } } }, 2);
+    repo.saveSettings(GUILD, { ticket: { office: defaultOffice() } }, 2);
     const open = ticketInteraction("atlas:ticket:open:suporte", { admin: true });
     assert.equal(await routeTicket(open, app), true);
     assert.equal(open.opened, true);
   } finally {
     repo.close();
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("atendimento e chat fecham em horários diferentes", async () => {
+  const clock = { value: OPEN_MONDAY };
+  const env = world(clock);
+  const geral = channel("100000000000000021", {
+    seed: [[EVERYONE, { allow: bits(PermissionFlagsBits.SendMessages), deny: bits() }]],
+  });
+  const guild = { id: GUILD, channels: { async fetch() { return geral; } } };
+  try {
+    const office = defaultOffice();
+    office.desk.enabled = true;
+    office.desk.days[1] = { mode: "all-closed" };
+    office.chat.enabled = true;
+    office.chat.channelIds = [geral.id];
+    office.chat.roleIds = [EVERYONE];
+    office.chat.announce = false;
+    office.chat.days[1] = { mode: "all-open" };
+    env.repo.saveSettings(GUILD, { ticket: { office } }, clock.value);
+    await env.office.syncGuild(guild, { botId: BOT });
+    assert.equal(geral.permissionOverwrites.cache.get(EVERYONE).deny.has(PermissionFlagsBits.SendMessages), false);
+    assert.match(ticketClosedNotice(officeOf(env.repo.getSettings(GUILD)), new Date(OPEN_MONDAY)), /fechado/);
+    await env.office.override(guild, "chat", "closed", BOT);
+    assert.equal(geral.permissionOverwrites.cache.get(EVERYONE).deny.has(PermissionFlagsBits.SendMessages), true);
+    const saved = officeOf(env.repo.getSettings(GUILD));
+    assert.equal(saved.chat.override, "closed");
+    assert.equal(saved.desk.override, "");
+    assert.equal(saved.desk.days[1].mode, "all-closed");
+    const legacy = officeOf({ ticket: { office: { enabled: true, days: office.desk.days, channelIds: [geral.id], roleIds: [EVERYONE], announce: false } } });
+    assert.equal(legacy.desk.enabled, true);
+    assert.equal(legacy.chat.enabled, true);
+    assert.deepEqual(legacy.chat.channelIds, [geral.id]);
+  } finally {
+    env.close();
   }
 });

@@ -8,8 +8,8 @@ export const LOCK_PERMISSIONS = Object.freeze([
   "AddReactions",
 ]);
 
-export const DEFAULT_CLOSE_MESSAGE = "**IGNIX CLOUD**\nO atendimento encerrou. As mensagens deste canal ficam pausadas até a próxima abertura.";
-export const DEFAULT_OPEN_MESSAGE = "**IGNIX CLOUD**\nO atendimento está aberto. Pode enviar sua mensagem.";
+export const DEFAULT_CLOSE_MESSAGE = "**IGNIX CLOUD**\nO chat encerrou. As mensagens deste canal ficam pausadas até a próxima abertura.";
+export const DEFAULT_OPEN_MESSAGE = "**IGNIX CLOUD**\nO chat está aberto. Pode enviar sua mensagem.";
 
 export const WEEKDAYS = Object.freeze([
   { id: 1, short: "Seg", name: "segunda" },
@@ -23,24 +23,27 @@ export const WEEKDAYS = Object.freeze([
 
 const WEEK = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
-export function defaultOffice() {
+export function defaultClock() {
   const days = {};
   for (const id of [1, 2, 3, 4, 5]) days[id] = { mode: "range", open: "08:00", close: "22:00" };
   days[6] = { mode: "all-open" };
   days[0] = { mode: "all-open" };
+  return { enabled: false, days, override: "", overrideUntil: 0, applied: "" };
+}
+
+export function defaultOffice() {
   return {
-    enabled: false,
     timezone: TIMEZONE,
-    days,
-    channelIds: [],
-    roleIds: [],
-    blockTickets: false,
-    announce: true,
-    closeMessage: DEFAULT_CLOSE_MESSAGE,
-    openMessage: DEFAULT_OPEN_MESSAGE,
-    override: "",
-    overrideUntil: 0,
-    applied: "",
+    view: "desk",
+    desk: defaultClock(),
+    chat: {
+      ...defaultClock(),
+      channelIds: [],
+      roleIds: [],
+      announce: true,
+      closeMessage: DEFAULT_CLOSE_MESSAGE,
+      openMessage: DEFAULT_OPEN_MESSAGE,
+    },
   };
 }
 
@@ -48,32 +51,55 @@ function snowflake(id) {
   return /^\d{17,20}$/.test(String(id || ""));
 }
 
-export function officeOf(settings) {
-  const base = defaultOffice();
-  const stored = settings?.ticket?.office;
-  if (!stored || typeof stored !== "object") return base;
-  const days = { ...base.days };
-  for (const [key, rule] of Object.entries(stored.days || {})) {
+function readDays(source, baseDays) {
+  const days = { ...baseDays };
+  for (const [key, rule] of Object.entries(source?.days || {})) {
     if (!rule || typeof rule !== "object") continue;
     days[Number(key)] = rule.mode === "range"
       ? { mode: "range", open: rule.open, close: rule.close }
       : { mode: rule.mode === "all-closed" ? "all-closed" : "all-open" };
   }
+  return days;
+}
+
+function readClock(source, base) {
   return {
-    ...base,
-    enabled: stored.enabled === true,
-    timezone: TIMEZONE,
-    days,
-    channelIds: (stored.channelIds || []).filter(snowflake).slice(0, 25),
-    roleIds: (stored.roleIds || []).filter(snowflake).slice(0, 25),
-    blockTickets: stored.blockTickets === true,
-    announce: stored.announce !== false,
-    closeMessage: String(stored.closeMessage || DEFAULT_CLOSE_MESSAGE).slice(0, 500),
-    openMessage: String(stored.openMessage || DEFAULT_OPEN_MESSAGE).slice(0, 500),
-    override: stored.override === "open" || stored.override === "closed" ? stored.override : "",
-    overrideUntil: Number(stored.overrideUntil) || 0,
-    applied: stored.applied === "open" || stored.applied === "closed" ? stored.applied : "",
+    enabled: source?.enabled === true,
+    days: readDays(source, base.days),
+    override: source?.override === "open" || source?.override === "closed" ? source.override : "",
+    overrideUntil: Number(source?.overrideUntil) || 0,
+    applied: source?.applied === "open" || source?.applied === "closed" ? source.applied : "",
   };
+}
+
+export function officeOf(settings) {
+  const base = defaultOffice();
+  const stored = settings?.ticket?.office;
+  if (!stored || typeof stored !== "object") return base;
+  const legacy = !stored.desk && !stored.chat;
+  const deskSource = stored.desk || (legacy ? stored : {});
+  const chatSource = stored.chat || (legacy ? stored : {});
+  return {
+    timezone: TIMEZONE,
+    view: stored.view === "chat" ? "chat" : "desk",
+    desk: readClock(deskSource, base.desk),
+    chat: {
+      ...readClock(chatSource, base.chat),
+      channelIds: (chatSource.channelIds || []).filter(snowflake).slice(0, 25),
+      roleIds: (chatSource.roleIds || []).filter(snowflake).slice(0, 25),
+      announce: chatSource.announce !== false,
+      closeMessage: String(chatSource.closeMessage || DEFAULT_CLOSE_MESSAGE).slice(0, 500),
+      openMessage: String(chatSource.openMessage || DEFAULT_OPEN_MESSAGE).slice(0, 500),
+    },
+  };
+}
+
+export function attendanceClock(office) {
+  return office?.desk?.days ? office.desk : office;
+}
+
+export function chatClock(office) {
+  return office?.chat?.days ? office.chat : office;
 }
 
 export function parseClock(value) {
@@ -207,20 +233,22 @@ export function scheduleSummary(office) {
 }
 
 export function hoursLine(office, date) {
-  const state = desiredState(office, date);
-  const summary = scheduleSummary(office);
-  if (!office.enabled) return `Horário de atendimento: ${summary}`;
+  const clock = attendanceClock(office);
+  const state = desiredState(clock, date);
+  const summary = scheduleSummary(clock);
+  if (!clock.enabled) return `Horário de atendimento: ${summary}`;
   if (state === "open") return `Horário de atendimento: ${summary} · Aberto agora`;
-  const at = nextOpenAt(office, date);
-  const when = at ? ` · Abrimos de novo ${formatWhen(new Date(at), office.timezone)}` : "";
+  const at = nextOpenAt(clock, date);
+  const when = at ? ` · Abrimos de novo ${formatWhen(new Date(at), TIMEZONE)}` : "";
   return `Horário de atendimento: ${summary} · Fechado agora${when}`;
 }
 
 export function ticketClosedNotice(office, date) {
-  if (!office.enabled || desiredState(office, date) !== "closed") return "";
-  const at = nextOpenAt(office, date);
+  const clock = attendanceClock(office);
+  if (!clock.enabled || desiredState(clock, date) !== "closed") return "";
+  const at = nextOpenAt(clock, date);
   const when = at
-    ? `Abrimos de novo ${formatWhen(new Date(at), office.timezone)} (horário de Brasília).`
+    ? `Abrimos de novo ${formatWhen(new Date(at), TIMEZONE)} (horário de Brasília).`
     : "O próximo horário aparece na central de atendimento.";
   return [
     "## Atendimento fechado",

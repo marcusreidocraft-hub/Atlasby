@@ -79,7 +79,8 @@ async function restoreLock(channel, roleId, previous) {
 
 export function createOffice({ repo, config, audit, now = () => Date.now() }) {
   function current(guildId) {
-    return expireOverride(officeOf(repo.getSettings(guildId)), now());
+    const office = officeOf(repo.getSettings(guildId));
+    return { ...office, desk: expireOverride(office.desk, now()), chat: expireOverride(office.chat, now()) };
   }
 
   function staffIds(guildId) {
@@ -98,14 +99,15 @@ export function createOffice({ repo, config, audit, now = () => Date.now() }) {
   async function syncGuild(guild, { botId = "", send = sendNotice } = {}) {
     const guildId = guild.id;
     let office = current(guildId);
-    const want = desiredState(office, new Date(now()));
-    const previous = office.applied;
+    const chat = office.chat;
+    const want = desiredState(chat, new Date(now()));
+    const previous = chat.applied;
     const staff = new Set(staffIds(guildId));
-    const blocks = office.roleIds.filter((id) => !staff.has(id));
-    const skipped = office.roleIds.filter((id) => staff.has(id));
+    const blocks = chat.roleIds.filter((id) => !staff.has(id));
+    const skipped = chat.roleIds.filter((id) => staff.has(id));
     const targets = new Map();
     if (want === "closed") {
-      for (const channelId of office.channelIds) {
+      for (const channelId of chat.channelIds) {
         for (const roleId of blocks) targets.set(`${channelId}:${roleId}`, { channelId, roleId, mode: "deny" });
         for (const roleId of staff) targets.set(`${channelId}:${roleId}`, { channelId, roleId, mode: "allow" });
         if (botId) targets.set(`${channelId}:${botId}`, { channelId, roleId: botId, mode: "allow" });
@@ -159,10 +161,10 @@ export function createOffice({ repo, config, audit, now = () => Date.now() }) {
         else errors.push(`Não consegui alterar #${channel.name || target.channelId}.`);
       }
     }
-    if (office.announce && previous !== want) {
-      const message = want === "closed" ? office.closeMessage : previous === "closed" ? office.openMessage : "";
+    if (chat.announce && previous !== want) {
+      const message = want === "closed" ? chat.closeMessage : previous === "closed" ? chat.openMessage : "";
       if (message) {
-        for (const channelId of office.channelIds) {
+        for (const channelId of chat.channelIds) {
           const channel = await guild.channels.fetch(channelId).catch(() => null);
           if (!channel?.send) continue;
           try {
@@ -173,7 +175,7 @@ export function createOffice({ repo, config, audit, now = () => Date.now() }) {
         }
       }
     }
-    office = { ...office, applied: want };
+    office = { ...office, chat: { ...chat, applied: want } };
     saveOffice(repo, guildId, office, now());
     if (previous !== want || errors.length || skipped.length) {
       const state = want === "closed" ? "Canais fechados." : "Canais abertos.";
@@ -198,47 +200,61 @@ export function createOffice({ repo, config, audit, now = () => Date.now() }) {
 
   return {
     panel,
-    dayModal(guildId, dayId) {
-      return dayModal(dayId, current(guildId));
+    dayModal(guildId, kind, dayId) {
+      const office = current(guildId);
+      return dayModal(kind, dayId, kind === "chat" ? office.chat : office.desk);
     },
     messagesModal(guildId) {
-      return messagesModal(current(guildId));
+      return messagesModal(current(guildId).chat);
     },
     closedTicketNotice(guildId) {
       return ticketClosedNotice(current(guildId), new Date(now()));
     },
-    async toggle(guild, botId) {
-      return mutate(guild, (office) => (
-        office.enabled
-          ? { ...office, enabled: false, override: "", overrideUntil: 0 }
-          : { ...office, enabled: true }
-      ), botId);
+    async setPage(guild, view, botId) {
+      return mutate(guild, (office) => ({ ...office, view: view === "chat" ? "chat" : "desk" }), botId);
+    },
+    async toggle(guild, kind, botId) {
+      return mutate(guild, (office) => {
+        const clock = office[kind];
+        const next = clock.enabled
+          ? { ...clock, enabled: false, override: "", overrideUntil: 0 }
+          : { ...clock, enabled: true };
+        return { ...office, view: kind, [kind]: next };
+      }, botId);
     },
     async toggleAnnounce(guild, botId) {
-      return mutate(guild, (office) => ({ ...office, announce: !office.announce }), botId);
+      return mutate(guild, (office) => ({ ...office, view: "chat", chat: { ...office.chat, announce: !office.chat.announce } }), botId);
     },
     async setChannels(guild, channelIds, botId) {
-      return mutate(guild, (office) => ({ ...office, channelIds }), botId);
+      return mutate(guild, (office) => ({ ...office, view: "chat", chat: { ...office.chat, channelIds } }), botId);
     },
     async setRoles(guild, roleIds, botId) {
-      return mutate(guild, (office) => ({ ...office, roleIds }), botId);
+      return mutate(guild, (office) => ({ ...office, view: "chat", chat: { ...office.chat, roleIds } }), botId);
     },
-    async setDay(guild, dayId, openRaw, closeRaw, botId) {
+    async setDay(guild, kind, dayId, openRaw, closeRaw, botId) {
       const parsed = parseDayInput(openRaw, closeRaw);
       if (!parsed.ok) return { payload: panel(guild.id, [parsed.error]) };
-      return mutate(guild, (office) => ({ ...office, days: { ...office.days, [Number(dayId)]: parsed.rule } }), botId);
+      return mutate(guild, (office) => {
+        const clock = office[kind];
+        return { ...office, view: kind, [kind]: { ...clock, days: { ...clock.days, [Number(dayId)]: parsed.rule } } };
+      }, botId);
     },
     async setMessages(guild, closeMessage, openMessage, botId) {
       return mutate(guild, (office) => ({
         ...office,
-        closeMessage: String(closeMessage || office.closeMessage).slice(0, 500),
-        openMessage: String(openMessage || office.openMessage).slice(0, 500),
+        view: "chat",
+        chat: {
+          ...office.chat,
+          closeMessage: String(closeMessage || office.chat.closeMessage).slice(0, 500),
+          openMessage: String(openMessage || office.chat.openMessage).slice(0, 500),
+        },
       }), botId);
     },
-    async override(guild, mode, botId) {
+    async override(guild, kind, mode, botId) {
       return mutate(guild, (office) => {
-        const until = nextChange({ ...office, override: "", overrideUntil: 0 }, new Date(now()));
-        return { ...office, enabled: true, override: mode, overrideUntil: until };
+        const clock = office[kind];
+        const until = nextChange({ ...clock, override: "", overrideUntil: 0 }, new Date(now()));
+        return { ...office, view: kind, [kind]: { ...clock, enabled: true, override: mode, overrideUntil: until } };
       }, botId);
     },
     syncGuild,
