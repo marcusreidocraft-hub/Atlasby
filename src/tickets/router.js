@@ -4,6 +4,7 @@ import { ack, present } from "../components/reply.js";
 import { attendanceOf, canAttend, ticketOverwrites } from "../loja/attendance.js";
 import { parseMoney } from "../loja/products.js";
 import { ticketChannelName } from "./catalog.js";
+import { officeOf, ticketClosedNotice } from "../office/schedule.js";
 import { announceTicket } from "./countdown.js";
 import { closeTicketModal, paymentModal, renderTicketCreated, renderTicketDenied, renderTicketDesk, renderTicketWelcome, ticketModal } from "./panel.js";
 import { showOrderCharge } from "./purchase.js";
@@ -64,12 +65,23 @@ export async function routeTicket(interaction, app) {
   }
   const open = /^atlas:ticket:open:(suporte|parcerias|outros)$/.exec(id);
   if (open) {
+    const closed = ticketClosedNotice(officeOf(settings), new Date());
+    if (closed) {
+      await ack(interaction, false);
+      await present(interaction, notice(closed, app.config.panelColor));
+      return true;
+    }
     await interaction.showModal(ticketModal(open[1]));
     return true;
   }
   const opened = /^atlas:modal:topen:(suporte|parcerias|outros)$/.exec(id);
   if (opened) {
     await ack(interaction, false);
+    const closed = ticketClosedNotice(officeOf(settings), new Date());
+    if (closed) {
+      await present(interaction, notice(closed, app.config.panelColor));
+      return true;
+    }
     const existing = app.repo.supportTicketOpen(guildId, interaction.user.id);
     if (existing?.channelId) {
       await present(interaction, renderTicketCreated(ticketUrl(guildId, existing.channelId), settings, { existing: true }));

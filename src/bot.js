@@ -21,6 +21,7 @@ import { attendanceOf } from "./loja/attendance.js";
 import { repairVmLinks } from "./services/vm-link.js";
 import { handleProtectedMention, ownerIdFromApplication } from "./mention/guard.js";
 import { routeResellerAutocomplete, routeResellerCommand } from "./reseller/router.js";
+import { routeOffice } from "./office/router.js";
 
 async function deliver(client, channelId, payload) {
   const channel = await client.channels.fetch(channelId);
@@ -54,6 +55,7 @@ export async function routeInteraction(interaction, app) {
     if (await routeTicket(interaction, app)) return;
     if (await routeClient(interaction, app)) return;
     if (await routeStoreComponent(interaction, app)) return;
+    if (await routeOffice(interaction, app)) return;
     if (await routeAdminComponent(interaction, app)) return;
   } catch (error) {
     logInteractionError(error);
@@ -155,6 +157,7 @@ export async function startBot({ config, repo, client = new Client({ intents: [G
       console.warn(`Dono do aplicativo não lido. ${error?.code || "erro"}`);
     }
     await registerCommands(config);
+    await app.office.tick(ready).catch((error) => console.warn(`Horário: ${error?.code || "erro"}`));
     await app.emojis.refresh(ready);
     await app.invites.warm(ready);
     await app.invites.sweep(ready);
@@ -200,6 +203,11 @@ export async function startBot({ config, repo, client = new Client({ intents: [G
     client.users.fetch(row.userId).then((user) => sendMachineNotice(user, expiredNotice)).catch(() => {});
   }
   for (const order of app.repo.resumeOrders()) fulfill(client, app, order.id);
+  const officeTimer = setInterval(() => {
+    app.office.tick(client).catch((error) => console.warn(`Horário: ${error?.code || "erro"}`));
+  }, 60_000);
+  officeTimer.unref?.();
+  client.officeTimer = officeTimer;
   const pulse = setInterval(() => {
     app.invites.sweep(client).catch((error) => console.warn(`Convites: falha na verificação das 24 horas. ${error?.code || "erro"}`));
   }, 45_000);

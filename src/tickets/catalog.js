@@ -1,4 +1,5 @@
 import { buttonEmoji } from "../services/emojis.js";
+import { hoursLine, officeOf } from "../office/schedule.js";
 
 export const PURCHASE_CATEGORY = Object.freeze({
   id: "compra",
@@ -89,7 +90,8 @@ export function ticketChannelName(category, username, number) {
   return `${category}-${user}-${number}`.slice(0, 100);
 }
 
-export function ticketHours(settings) {
+export function ticketHours(settings, date = new Date()) {
+  if (settings?.ticket?.office) return hoursLine(officeOf(settings), date);
   const text = String(settings?.ticket?.hours ?? "").trim();
   return text || DEFAULT_TICKET_HOURS;
 }

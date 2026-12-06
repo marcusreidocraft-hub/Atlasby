@@ -8,6 +8,7 @@ export function adminCommands() {
   return [
     guild(new SlashCommandBuilder().setName("painel-publicar").setDescription("Publica o painel da Ignix Cloud PC neste canal.")),
     guild(new SlashCommandBuilder().setName("atendimento-publicar").setDescription("Publica a central de atendimento neste canal.")),
+    guild(new SlashCommandBuilder().setName("configurar-horario").setDescription("Abre o horário de atendimento da IGNIX CLOUD.")),
     guild(new SlashCommandBuilder().setName("termos").setDescription("Publica os Termos de Uso da Ignix Cloud PC.").addChannelOption((option) => option.setName("canal").setDescription("Canal de texto. Vazio publica neste canal.").addChannelTypes(ChannelType.GuildText).setRequired(false))),
     guild(new SlashCommandBuilder()
       .setName("anuncio")
@@ -75,7 +76,7 @@ export function adminCommands() {
       .addSubcommand((sub) => sub.setName("limpar-maquinas").setDescription("Tira o vínculo das VMs antigas, sem apagar clientes."))
       .addSubcommand((sub) => sub.setName("limpar-clientes").setDescription("Apaga todos os clientes deste servidor, com confirmação."))
       .addSubcommand((sub) => sub.setName("emoji").setDescription("Substitui um emoji do painel.").addStringOption((option) => option.setName("nome").setDescription("Nome do emoji").setRequired(true).addChoices(...EMOJI_KEYS.map((key) => ({ name: key, value: key })))).addStringOption((option) => option.setName("valor").setDescription("Unicode ou <:nome:id>").setRequired(true).setMaxLength(80)))
-      .addSubcommand((sub) => sub.setName("horario").setDescription("Texto do horário no painel de atendimento.").addStringOption((option) => option.setName("texto").setDescription("Horário exibido no rodapé").setRequired(true).setMaxLength(150)))
+      .addSubcommand((sub) => sub.setName("horario").setDescription("Abre o painel de horário de atendimento."))
       .addSubcommand((sub) => sub.setName("ticket-emoji").setDescription("Troca um emoji do atendimento.").addStringOption((option) => option.setName("nome").setDescription("Slot").setRequired(true).addChoices(...["suporte", "parcerias", "outros", "abrir", "acessar", "motivo", "chamar", "fechar", "voz", "adicionar", "remover", "pagamento", "horario", "erro", "titulo"].map((key) => ({ name: key, value: key })))).addStringOption((option) => option.setName("valor").setDescription("<:nome:id>").setRequired(true).setMaxLength(80)))),
   ].map((command) => command.toJSON());
 }

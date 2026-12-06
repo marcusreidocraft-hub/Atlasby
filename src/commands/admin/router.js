@@ -15,6 +15,7 @@ import { handleStoreCommand } from "../../loja/router.js";
 import { renderAttendance } from "../../loja/attendance.js";
 import { renderPurgeConfirm } from "../../tickets/purge.js";
 import { routeResellerCommand } from "../../reseller/router.js";
+import { routeOffice, routeOfficeCommand } from "../../office/router.js";
 
 const UUID = "([0-9a-f-]{36})";
 const SNOWFLAKE = "(\\d{17,20})";
@@ -66,6 +67,10 @@ export async function routeCommand(interaction, app) {
     return;
   }
   await ack(interaction, false);
+  if (name === "configurar-horario") {
+    await routeOfficeCommand(interaction, app);
+    return;
+  }
   if (name === "assinatura") {
     await routeSubscriptionCommand(interaction, app);
     return;
@@ -194,7 +199,7 @@ export async function routeCommand(interaction, app) {
       return;
     }
     if (sub === "horario") {
-      await present(interaction, app.admin.updateSettings(interaction.guildId, actor, { ticket: { hours: interaction.options.getString("texto").trim() } }));
+      await routeOfficeCommand(interaction, app);
       return;
     }
     if (sub === "ticket-emoji") {
