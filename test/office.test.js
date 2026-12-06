@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { PermissionFlagsBits, PermissionsBitField } from "discord.js";
+import { MessageFlags, PermissionFlagsBits, PermissionsBitField } from "discord.js";
 import { adminCommands } from "../src/commands/admin/commands.js";
 import { readConfig } from "../src/config.js";
 import { openDatabase } from "../src/db/database.js";
@@ -14,6 +14,7 @@ import { clockMinutes, defaultOffice, desiredState, hoursLine, nextChange, offic
 import { DEFAULT_TICKET_HOURS, ticketHours } from "../src/tickets/catalog.js";
 import { renderTicketDesk } from "../src/tickets/panel.js";
 import { routeTicket } from "../src/tickets/router.js";
+import { openPurchaseTicket } from "../src/tickets/purchase.js";
 import { createApp } from "../src/app.js";
 
 const GUILD = "100000000000000001";
@@ -122,6 +123,8 @@ test("o horário padrão, a virada da meia-noite e o rodapé", () => {
   assert.match(raw, /Fechar agora/);
   assert.match(raw, /Abrir agora/);
   assert.match(raw, /Gerenciar Canais/);
+  assert.equal(raw.includes("atlas:office:tickets"), false);
+  assert.match(raw, /ninguém abre ticket/);
   assert.equal(inspectModal(dayModal(1, office)).length, 0);
   assert.equal(inspectModal(messagesModal(office)).length, 0);
   assert.match(JSON.stringify(renderTicketDesk({ ticket: { office } })), /Aberto agora|Fechado agora/);
@@ -230,27 +233,14 @@ test("fechar agora vale até a próxima virada e depois o horário volta", async
   }
 });
 
-test("ticket fora do horário explica quando abre de novo", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-office-ticket-"));
-  const repo = openDatabase(dir);
-  const config = readConfig({
-    DISCORD_TOKEN: "token",
-    DISCORD_CLIENT_ID: BOT,
-    ALLOWED_GUILD_IDS: GUILD,
-    DATA_DIR: dir,
-  });
-  const closed = defaultOffice();
-  for (const day of Object.keys(closed.days)) closed.days[day] = { mode: "all-closed" };
-  closed.enabled = true;
-  closed.blockTickets = true;
-  repo.saveSettings(GUILD, { ticket: { office: closed } }, 1);
-  const app = createApp({ config, repo, infra: { configured: false }, now: () => CLOSED_MONDAY });
-  const interaction = {
-    customId: "atlas:ticket:open:suporte",
+function ticketInteraction(customId, { admin = false } = {}) {
+  return {
+    customId,
     guildId: GUILD,
-    user: { id: CLIENT },
-    member: { permissions: { bitfield: 0n }, roles: { cache: new Map() } },
-    guild: { ownerId: "9" },
+    values: ["t4-4:mensal"],
+    user: { id: admin ? "100000000000000009" : CLIENT, username: "ana" },
+    member: { permissions: { bitfield: admin ? 8n : 0n }, roles: { cache: new Map([[STAFF, {}]]) } },
+    guild: { ownerId: admin ? "100000000000000009" : "9" },
     deferred: false,
     replied: false,
     async deferReply() { this.deferred = true; },
@@ -258,11 +248,69 @@ test("ticket fora do horário explica quando abre de novo", async () => {
     async reply(body) { this.last = body; },
     async showModal() { this.opened = true; },
   };
+}
+
+test("ticket fora do horário fica bloqueado para todo mundo, inclusive a compra", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-office-ticket-"));
+  const repo = openDatabase(dir);
+  const config = readConfig({
+    DISCORD_TOKEN: "token",
+    DISCORD_CLIENT_ID: BOT,
+    ALLOWED_GUILD_IDS: GUILD,
+    DATA_DIR: dir,
+    ADMIN_ROLE_IDS: STAFF,
+  });
+  const weekday = defaultOffice();
+  weekday.enabled = true;
+  assert.match(ticketClosedNotice(weekday, new Date(CLOSED_MONDAY)), /terça às 08:00/);
+  const closed = defaultOffice();
+  closed.enabled = true;
+  closed.blockTickets = false;
+  for (const day of Object.keys(closed.days)) closed.days[day] = { mode: "all-closed" };
+  repo.saveSettings(GUILD, { ticket: { office: closed } }, 1);
+  const app = createApp({ config, repo, infra: { configured: false }, now: () => CLOSED_MONDAY });
+  let purchases = 0;
+  app.store.choose = () => {
+    purchases += 1;
+    return { ok: false, error: "não devia chegar aqui" };
+  };
   try {
-    assert.match(ticketClosedNotice(officeOf(repo.getSettings(GUILD)), new Date(CLOSED_MONDAY)), /fechado/);
-    assert.equal(await routeTicket(interaction, app), true);
-    assert.equal(interaction.opened, undefined);
-    assert.match(JSON.stringify(interaction.last), /fechado/);
+    const noticeText = ticketClosedNotice(officeOf(repo.getSettings(GUILD)), new Date());
+    assert.match(noticeText, /IGNIX CLOUD/);
+    assert.match(noticeText, /Não é possível abrir um ticket agora/);
+    const forced = defaultOffice();
+    forced.enabled = true;
+    forced.override = "closed";
+    forced.overrideUntil = MONDAY_2200;
+    assert.match(ticketClosedNotice(forced, new Date(OPEN_MONDAY)), /terça às 08:00/);
+    const off = defaultOffice();
+    off.enabled = false;
+    assert.equal(ticketClosedNotice(off, new Date(CLOSED_MONDAY)), "");
+
+    const client = ticketInteraction("atlas:ticket:open:suporte");
+    assert.equal(await routeTicket(client, app), true);
+    assert.equal(client.opened, undefined);
+    const clientBody = JSON.stringify(client.last);
+    assert.match(clientBody, /IGNIX CLOUD/);
+    assert.match(clientBody, /fechado/);
+    assert.equal((client.last.flags & MessageFlags.IsComponentsV2) === MessageFlags.IsComponentsV2, true);
+    assert.equal((client.last.flags & MessageFlags.Ephemeral) === MessageFlags.Ephemeral, true);
+
+    const admin = ticketInteraction("atlas:ticket:open:suporte", { admin: true });
+    assert.equal(await routeTicket(admin, app), true);
+    assert.equal(admin.opened, undefined);
+    assert.match(JSON.stringify(admin.last), /fechado/);
+
+    const buyer = ticketInteraction("atlas:store:pick:t4-4", { admin: true });
+    buyer.deferred = true;
+    await openPurchaseTicket(buyer, app, "t4-4:mensal");
+    assert.equal(purchases, 0);
+    assert.match(JSON.stringify(buyer.last), /Não é possível abrir um ticket agora/);
+
+    repo.saveSettings(GUILD, { ticket: { office: { ...defaultOffice(), enabled: false } } }, 2);
+    const open = ticketInteraction("atlas:ticket:open:suporte", { admin: true });
+    assert.equal(await routeTicket(open, app), true);
+    assert.equal(open.opened, true);
   } finally {
     repo.close();
     fs.rmSync(dir, { recursive: true, force: true });

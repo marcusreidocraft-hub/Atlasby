@@ -174,11 +174,11 @@ export function formatWhen(date, timeZone = TIMEZONE) {
 }
 
 export function nextOpenAt(office, date) {
-  if (scheduledOpen(office, date) && !activeOverride(office, date)) return date.getTime();
+  if (desiredState(office, date) === "open") return date.getTime();
   const origin = date.getTime();
   for (let step = 1; step <= 8 * 24 * 60; step += 1) {
     const at = new Date(origin + step * 60_000);
-    if (scheduledOpen(office, at)) return at.getTime();
+    if (desiredState(office, at) === "open") return at.getTime();
   }
   return 0;
 }
@@ -217,10 +217,17 @@ export function hoursLine(office, date) {
 }
 
 export function ticketClosedNotice(office, date) {
-  if (!office.blockTickets || desiredState(office, date) !== "closed") return "";
+  if (!office.enabled || desiredState(office, date) !== "closed") return "";
   const at = nextOpenAt(office, date);
-  const when = at ? ` Abrimos de novo ${formatWhen(new Date(at), office.timezone)} (horário de Brasília).` : "";
-  return `O atendimento da IGNIX CLOUD está fechado.${when}`;
+  const when = at
+    ? `Abrimos de novo ${formatWhen(new Date(at), office.timezone)} (horário de Brasília).`
+    : "O próximo horário aparece na central de atendimento.";
+  return [
+    "## Atendimento fechado",
+    "**IGNIX CLOUD**",
+    "O atendimento está fechado. Não é possível abrir um ticket agora.",
+    when,
+  ].join("\n");
 }
 
 export function permissionErrorText(channelName) {

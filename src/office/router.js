@@ -41,7 +41,7 @@ export async function routeOffice(interaction, app) {
     return true;
   }
   if (id === "atlas:office:tickets") {
-    await present(interaction, (await app.office.toggleTickets(guild, actorBot)).payload);
+    await present(interaction, app.office.panel(interaction.guildId, ["Fora do horário o ticket fica bloqueado para todo mundo. Isso só libera quando o horário está desligado."]));
     return true;
   }
   if (id === "atlas:office:announce") {

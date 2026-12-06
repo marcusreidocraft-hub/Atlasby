@@ -21,15 +21,14 @@ export function renderOfficePanel(settings, accent, now = Date.now(), notes = []
       days,
       `Canais: ${channels}`,
       `Cargos sem fala quando fechado: ${roles}`,
-      `Tickets fora do horário: ${office.blockTickets ? "bloqueados" : "liberados"}`,
+      "Com o horário ligado e fechado, ninguém abre ticket: nem cliente, nem equipe, nem a compra.",
       `Aviso no canal: ${office.announce ? "ligado" : "desligado"}`,
-      "Cargos da equipe e de administrador não são bloqueados. O bot precisa de Gerenciar Canais e Gerenciar Permissões nos canais escolhidos.",
+      "Cargos da equipe e de administrador continuam podendo falar nos canais. O bot precisa de Gerenciar Canais e Gerenciar Permissões nos canais escolhidos.",
       ...notes,
     ].join("\n")));
     root.addSeparatorComponents(separator());
     root.addActionRowComponents(new ActionRowBuilder().addComponents(
       press("atlas:office:toggle", office.enabled ? "Desligar horário" : "Ligar horário", office.enabled ? ButtonStyle.Secondary : ButtonStyle.Success),
-      press("atlas:office:tickets", office.blockTickets ? "Liberar tickets" : "Bloquear tickets", ButtonStyle.Secondary),
       press("atlas:office:announce", office.announce ? "Desligar avisos" : "Ligar avisos", ButtonStyle.Secondary),
     ));
     root.addActionRowComponents(new ActionRowBuilder().addComponents(

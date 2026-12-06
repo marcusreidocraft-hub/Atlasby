@@ -214,9 +214,6 @@ export function createOffice({ repo, config, audit, now = () => Date.now() }) {
           : { ...office, enabled: true }
       ), botId);
     },
-    async toggleTickets(guild, botId) {
-      return mutate(guild, (office) => ({ ...office, blockTickets: !office.blockTickets }), botId);
-    },
     async toggleAnnounce(guild, botId) {
       return mutate(guild, (office) => ({ ...office, announce: !office.announce }), botId);
     },

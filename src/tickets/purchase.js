@@ -2,7 +2,8 @@ import { ChannelType } from "discord.js";
 import { present } from "../components/reply.js";
 import { attendanceOf, ticketOverwrites } from "../loja/attendance.js";
 import { formatBrl } from "../loja/products.js";
-import { V2 } from "../panels/ui.js";
+import { officeOf, ticketClosedNotice } from "../office/schedule.js";
+import { notice, V2 } from "../panels/ui.js";
 import { announceTicket } from "./countdown.js";
 import { ticketChannelName } from "./catalog.js";
 import { renderTicketCreated, renderTicketWelcome } from "./panel.js";
@@ -45,6 +46,11 @@ export function ticketUrl(guildId, channelId) {
 export async function openPurchaseTicket(interaction, app, value, options = {}) {
   const guildId = interaction.guildId;
   const settings = app.repo.getSettings(guildId);
+  const closed = ticketClosedNotice(officeOf(settings), new Date());
+  if (closed) {
+    await present(interaction, notice(closed, app.config.panelColor));
+    return;
+  }
   const existing = app.repo.supportTicketOpen(guildId, interaction.user.id);
   if (existing?.channelId) {
     await present(interaction, renderTicketCreated(ticketUrl(guildId, existing.channelId), settings, { existing: true }));
